@@ -1,4 +1,4 @@
-# Meta Business Agents Samples
+# Meta Business Agent Samples
 
 Sample [Agent Skills](https://docs.claude.com/en/docs/claude-code/skills) for coding
 agents, published by Meta's Monetization Partner Engineering team.
@@ -14,18 +14,13 @@ The repository contains standalone skills and a larger configuration kit with bu
 
 | Skill | What it does |
 | --- | --- |
-| [`text-stats`](./text-stats) | Reports word/line/sentence counts and reading time for a text file. A minimal reference for the skill format. |
 | [`mba-agent-kit`](./mba-agent-kit) | Configures and evaluates a Meta Business Agent through a CLI, with requirements and onboarding guidance. |
 
 ## Quick start
 
 ```bash
-git clone https://github.com/fbsamples/meta-business-agents-samples.git
-ln -s "$PWD/meta-business-agents-samples/text-stats" ~/.claude/skills/text-stats
+git clone https://github.com/fbsamples/meta-business-agent-samples.git
 ```
-
-Restart your agent session, then ask it something the skill's description covers —
-for `text-stats`, "how long does this README take to read?"
 
 To install a skill for one project rather than your whole account, symlink it into
 `.claude/skills/` inside that project instead.
@@ -33,10 +28,9 @@ To install a skill for one project rather than your whole account, symlink it in
 ## Anatomy of a skill
 
 ```
-text-stats/
+mba-agent-kit/agent-guidance/mba-onboarding/
 ├── SKILL.md                  # required: YAML frontmatter + instructions
-├── scripts/text_stats.py     # optional: bundled executable code
-└── tests/test_text_stats.py  # optional: tests for the bundled code
+└── references/               # optional: reference docs the skill loads on demand
 ```
 
 Only `SKILL.md` is required. Its frontmatter carries two fields:
@@ -52,9 +46,9 @@ script instead of doing the arithmetic itself.
 
 ## Requirements
 
-`text-stats` requires Python 3.8+ and no third-party packages. The configuration kit
-requires Python 3.9+ and the dependencies listed in its [README](./mba-agent-kit/README.md).
-Its assistant skills live in `mba-agent-kit/agent-guidance/`, not at the kit root.
+The configuration kit requires Python 3.9+ and the dependencies listed in its
+[README](./mba-agent-kit/README.md). Its assistant skills live in
+`mba-agent-kit/agent-guidance/`, not at the kit root.
 
 ## Notes and limitations
 

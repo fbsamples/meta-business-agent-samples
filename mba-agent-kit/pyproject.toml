@@ -14,7 +14,7 @@ validate = ["jsonschema>=4"]
 dev = ["pytest>=7", "openapi-spec-validator>=0.7,<0.8"]
 
 [project.urls]
-Repository = "https://github.com/fbsamples/meta-business-agents-samples"
+Repository = "https://github.com/fbsamples/meta-business-agent-samples"
 Documentation = "https://developers.facebook.com/documentation/meta-business-agent/overview"
 
 [project.scripts]
