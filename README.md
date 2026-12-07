@@ -25,6 +25,17 @@ git clone https://github.com/fbsamples/meta-business-agent-samples.git
 To install a skill for one project rather than your whole account, symlink it into
 `.claude/skills/` inside that project instead.
 
+## Test a flow without going live
+
+Follow the [kit setup](./mba-agent-kit/README.md#quick-start) to install the CLI and configure a test agent. Keep the agent disabled for customer traffic. From the folder containing your test `agent.yaml` and `evals/`, run:
+
+```bash
+mba test "Where is my order?"  # try one message through the Agent Test API
+mba eval --verbose              # run the scripted flows and inspect their replies
+```
+
+Use synthetic messages and order details, not real customer data. To try a follow-up turn, pass the conversation ID printed by `mba test` with `--conversation-id`. Neither test command enables the agent. For more options, see the [CLI command reference](./mba-agent-kit/README.md#cli-commands).
+
 ## Anatomy of a skill
 
 ```
