@@ -82,6 +82,14 @@ def load_suite(
         if not doc.get("turns"):
             raise ConfigError(f"{path} has no turns.")
         scenarios.append(doc)
+    if only:
+        unknown = sorted(set(only) - {scenario["name"] for scenario in scenarios})
+        if unknown:
+            raise ConfigError(
+                "Unknown eval scenario(s): "
+                + ", ".join(repr(name) for name in unknown),
+                "Use each scenario's name, or its filename stem if no name is set.",
+            )
     return scenarios, h.hexdigest()
 
 

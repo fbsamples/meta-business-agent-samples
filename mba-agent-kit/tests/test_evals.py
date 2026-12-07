@@ -56,6 +56,32 @@ class CheckTurnTest(unittest.TestCase):
         )
 
 
+class ScenarioSelectionTest(unittest.TestCase):
+    def test_unknown_name_is_rejected_even_with_a_valid_name(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            evals_dir = Path(directory)
+            (evals_dir / "shipping.yaml").write_text(SCENARIO_YAML)
+
+            with self.assertRaisesRegex(ConfigError, "returns-typo"):
+                ev.load_suite(evals_dir, ["shipping", "returns-typo"])
+
+    def test_selection_uses_explicit_name_or_filename_stem(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            evals_dir = Path(directory)
+            (evals_dir / "order.yaml").write_text("name: shipping\n" + SCENARIO_YAML)
+            (evals_dir / "returns.yaml").write_text(SCENARIO_YAML)
+
+            scenarios, selected_digest = ev.load_suite(evals_dir, ["shipping"])
+            all_scenarios, all_digest = ev.load_suite(evals_dir)
+
+            self.assertEqual([scenario["name"] for scenario in scenarios], ["shipping"])
+            self.assertEqual(
+                [scenario["name"] for scenario in all_scenarios],
+                ["shipping", "returns"],
+            )
+            self.assertEqual(selected_digest, all_digest)
+
+
 class GateTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
