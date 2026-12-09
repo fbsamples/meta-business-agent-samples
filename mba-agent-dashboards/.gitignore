@@ -1,0 +1,10 @@
+.env
+data/
+out/
+out-demo/
+history/
+__pycache__/
+*.pyc
+
+# Client profiles and runbooks: never published
+profiles-private/

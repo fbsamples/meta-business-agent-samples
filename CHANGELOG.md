@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mba-agent-dashboards`: daily operations and outcome dashboards from the Insights + Observability APIs, with retail and food-ordering example profiles and `profile-init` to draft a profile from a business's tool names.
 - `mba-agent-kit`: Conversation Routing pre-go-live guidance (`references/conversation-routing.md`) and a new Stage 6 in the onboarding skill.
 
 ### Removed

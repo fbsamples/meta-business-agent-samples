@@ -1,0 +1,115 @@
+{
+  "name": "Example Apparel",
+  "_about": "Example profile for a retail post-purchase agent (order status, shipment tracking, returns, exchanges, cancellations, support cases, plus a little shopping). The brand, tools and contacts are fictional. Tool names are matched as regexes against the tool name the insights APIs report (the name the tool was registered with), so 'create_return$' also matches 'membrane__integration_123_orders__create_return'. Copy this file, then edit it rather than the code when a tool is added or renamed.",
+  "demo_scenarios": "retail",
+
+  "verdicts": {
+    "_about": "How one tool call is judged from its status and output. Checked in this order: blocked, benign, error/timeout status, dropped, booked, fail, ok.",
+    "blocked_patterns": ["^blocked:"],
+    "benign_patterns": ["CUSTOMER_NOT_FOUND", "NO_STORE_FOUND", "SIZE_UNAVAILABLE", "already been placed", "INVALID_OTP", "NO_DATA_AVAILABLE", "tool step ended before"],
+    "dropped_patterns": ["DROPPED_UNKNOWN_EVENTS"],
+    "booked_patterns": ["\"booked\"\\s*:\\s*true", "\"stage\"\\s*:\\s*\"booked\""],
+    "fail_patterns": ["\"success\"\\s*:\\s*false", "\"IsSuccess\"\\s*:\\s*false"]
+  },
+
+  "tools": [
+    {"match": "create_return$",         "kind": "write",    "outcome": "return_booked",   "on": ["booked"]},
+    {"match": "exchange_order_item$",   "kind": "write",    "outcome": "exchange_booked", "on": ["booked"]},
+    {"match": "cancel_order$",          "kind": "write",    "outcome": "order_cancelled", "on": ["booked", "ok"]},
+    {"match": "create_support_ticket$", "kind": "support",  "outcome": "case_raised",     "on": ["ok", "booked"]},
+    {"match": "add_to_cart$",           "kind": "shopping", "outcome": "cart_added",      "on": ["ok"]},
+    {"match": "get_checkout_link$",     "kind": "shopping", "outcome": "checkout_link",   "on": ["ok"]},
+    {"match": "search_products$",       "kind": "shopping", "outcome": "products_shown",  "on": ["ok"]},
+    {"match": "list_orders$",           "kind": "lookup",   "outcome": "order_status",    "on": ["ok"]},
+    {"match": "track_shipment$",        "kind": "lookup",   "outcome": "order_status",    "on": ["ok"]},
+    {"match": "list_nearby_stores$",    "kind": "lookup",   "outcome": "stores_shown",    "on": ["ok"]},
+    {"match": "verify_otp$",            "kind": "lookup",   "outcome": "otp_verified",    "on": ["ok"]},
+    {"match": "send_chat_summary$",     "kind": "internal"},
+    {"match": "register_device$",       "kind": "internal"},
+    {"match": ".*",                     "kind": "lookup"}
+  ],
+
+  "outcomes": {
+    "_about": "group decides which resolution bucket a conversation lands in; the first matching group in resolution order wins (booked, cart, case, answered_with_data). Any other group is listed but does not change the bucket.",
+    "return_booked":   {"label": "Return booked",           "group": "booked"},
+    "exchange_booked": {"label": "Exchange booked",         "group": "booked"},
+    "order_cancelled": {"label": "Order cancelled",         "group": "booked"},
+    "cart_added":      {"label": "Added to cart",           "group": "cart"},
+    "checkout_link":   {"label": "Checkout link sent",      "group": "cart"},
+    "case_raised":     {"label": "Support case raised",     "group": "case"},
+    "order_status":    {"label": "Order status shown",      "group": "answered_with_data"},
+    "stores_shown":    {"label": "Nearby stores shown",     "group": "answered_with_data"},
+    "products_shown":  {"label": "Products shown",          "group": "answered_with_data"},
+    "otp_verified":    {"label": "Other number verified",   "group": "answered_with_data"}
+  },
+
+  "contact_patterns": ["help@example\\.com", "\\+?1[ -]?555[ -]?0100\\b"],
+  "contact_closing_patterns": ["\\bif (nothing|it|the refund|your refund|the amount)\\b.*\\b(arrive|reach|credit|reflect|show)", "\\bin the meantime\\b", "\\bif you (still )?(need|have) (any )?(more|further|other)\\b", "\\bfor (any|more) (other )?(help|queries|questions)\\b"],
+
+  "labels": {
+    "_about": "Dashboard wording for this business. Any key left out uses the neutral default.",
+    "contact": "care phone/email",
+    "contact_subject": "The care phone or email",
+    "booked_actions": "a return/exchange/cancel",
+    "failed_actions": "A return, exchange, cancel or case call",
+    "bookings": "Returns, exchanges and cancels booked",
+    "carts_note": "Shopping conversions handed to checkout (the order itself is placed on the website).",
+    "buckets": {
+      "booked": "Done in chat (return / exchange / cancel booked)",
+      "contact_only": "Given the care phone/email only"
+    }
+  },
+
+  "eligibility": {
+    "_about": "Rule-based, no AI. Applied only when customer message text is available (webhook export). A conversation is NOT eligible when every customer message matches one of these.",
+    "stop": "^\\W*(stop|unsubscribe|stop messages?|stop sending)\\W*$",
+    "auto_reply": "thank you for (contacting|reaching|your message|messaging)|we will (get back|contact|respond)|our team will|business hours|this is an automated|auto.?reply|welcome to [a-z]|for (any|more) (queries|information)|currently unavailable|out of office",
+    "ack_only": "^\\W*(thank(s| you)?|thanku|thx|ok(ay|k)?|hi+|hello|hey|good (morning|night)|nice|great|welcome|👍|🙏|done|yes|no)\\W*$",
+    "link_only": "^\\s*https?://\\S+\\s*$"
+  },
+
+  "intents": [
+    {"label": "Asked for a person / complaint", "pattern": "\\b(agent|agents|human|executive|representative|customer care|customer service|customer support|call me|callback|call back|real person|live person|complain|complaint)\\b|(talk|speak|chat) (to|with) (a |an |the |your |some )?(person|team|someone|support|staff)|connect (me )?(with|to)"},
+    {"label": "Order / delivery / return / exchange", "pattern": "my orders|track my order|track your order|order status|help & support|\\b(order|orders|ordered|deliver|delivery|delivered|track|tracking|dispatch|shipped|courier|return|returned|exchange|replace|replacement|cancel|cancelled|pickup|pick up|parcel|received|wrong|damaged|defect|late|delay|delayed)\\b"},
+    {"label": "Bill / payment / refund", "pattern": "\\b(bill|bills|invoice|receipt|payment|pay|paid|refund|refunded)\\b"},
+    {"label": "Shopping / offers / stores", "pattern": "shop now|new arrivals|user shared a location|how (do|to|can) i (order|buy|purchase)|\\b(shirt|shirts|tshirt|t-shirt|tees|polo|jeans|trousers?|pants?|dress(es)?|jacket|blazer|sweater|sweatshirt|hoodie|chinos|shorts|skirt|tops?|shoes|bag|size|price|cost|offers?|coupon|code|voucher|redeem|gift|discount|sale|collection|arrivals|buy|stores?|shop|outlet|women|mens?|kids|cart|checkout)\\b"}
+  ],
+
+  "thresholds": {
+    "_about": "When a row on the operational dashboard is flagged. Rates are 0-1, latencies in ms.",
+    "tool_error_watch": 0.05,
+    "tool_error_act": 0.15,
+    "tool_latency_watch_ms": 3000,
+    "tool_latency_act_ms": 8000,
+    "reply_p90_watch_ms": 15000,
+    "reply_p90_act_ms": 25000,
+    "slow_turn_ms": 20000
+  },
+
+  "examples": {
+    "_about": "Checked by the test suite (tests/test_profiles.py) for every profile it finds, so a rule change that breaks a known case fails loudly. contact is also used by the demo.",
+    "contact": "help@example.com",
+    "contact_handoff": ["For an invoice please email help@example.com.", "For your invoice, call +1 555 0100."],
+    "contact_closing": ["Your refund takes 3-5 working days. If nothing arrives after 7 business days, email help@example.com or call +1 555 0100."],
+    "verdicts": {
+      "blocked": ["blocked: readback_order_mismatch"],
+      "benign": ["{\"data\":{\"success\":false,\"msg\":\"CUSTOMER_NOT_FOUND\"}}"],
+      "booked": ["{\"data\":{\"success\":true,\"booked\":true}}"],
+      "fail": ["{\"data\":{\"success\":false,\"msg\":\"BAD\"}}"],
+      "dropped": ["{\"errors\":[\"DROPPED_UNKNOWN_EVENTS\"]}"],
+      "ok": ["{\"data\":{\"success\":true}}"]
+    },
+    "tools": {
+      "send_chat_summary": "internal",
+      "membrane__integration_123_orders__create_return": "write",
+      "track_shipment": "lookup",
+      "create_support_ticket": "support",
+      "add_to_cart": "shopping"
+    },
+    "intents": {
+      "I want to return my shirt": "Order / delivery / return / exchange",
+      "need my invoice": "Bill / payment / refund",
+      "connect me to an agent": "Asked for a person / complaint"
+    }
+  }
+}

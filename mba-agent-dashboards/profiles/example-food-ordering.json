@@ -1,0 +1,110 @@
+{
+  "name": "Example Eats",
+  "_about": "Example profile for a food-ordering agent (store lookup, menu, cart, coupons, checkout and payment link, order status and delivery tracking, complaints). The brand, tools and contacts are fictional. Tool names are matched as regexes against the tool name the insights APIs report. Copy this file and edit it for your own tools.",
+  "demo_scenarios": "food",
+
+  "verdicts": {
+    "_about": "How one tool call is judged from its status and output. Checked in this order: blocked, benign, error/timeout status, dropped, booked, fail, ok. A closed store or an invalid coupon is a valid answer, not a broken tool, so it is benign.",
+    "blocked_patterns": ["^blocked:"],
+    "benign_patterns": ["STORE_CLOSED", "OUT_OF_DELIVERY_AREA", "ITEM_UNAVAILABLE", "COUPON_INVALID", "COUPON_EXPIRED", "NO_ORDERS_FOUND", "tool step ended before"],
+    "dropped_patterns": [],
+    "booked_patterns": ["\"order_placed\"\\s*:\\s*true", "\"booked\"\\s*:\\s*true"],
+    "fail_patterns": ["\"success\"\\s*:\\s*false", "\"isError\"\\s*:\\s*true", "\"status\"\\s*:\\s*\"FAILED\""]
+  },
+
+  "tools": [
+    {"match": "place_order$",           "kind": "write",    "outcome": "order_placed",    "on": ["booked"]},
+    {"match": "cancel_order$",          "kind": "write",    "outcome": "order_cancelled", "on": ["booked", "ok"]},
+    {"match": "create_support_ticket$", "kind": "support",  "outcome": "case_raised",     "on": ["ok", "booked"]},
+    {"match": "add_to_cart$",           "kind": "shopping", "outcome": "cart_added",      "on": ["ok"]},
+    {"match": "create_payment_link$",   "kind": "shopping", "outcome": "payment_link",    "on": ["ok"]},
+    {"match": "(view_cart|apply_coupon|remove_from_cart)$", "kind": "shopping"},
+    {"match": "browse_menu$",           "kind": "shopping", "outcome": "menu_shown",      "on": ["ok"]},
+    {"match": "find_store$",            "kind": "lookup",   "outcome": "store_found",     "on": ["ok"]},
+    {"match": "(get_order_status|track_delivery)$", "kind": "lookup", "outcome": "order_status", "on": ["ok"]},
+    {"match": "refresh_\\w*token$",     "kind": "internal"},
+    {"match": ".*",                     "kind": "lookup"}
+  ],
+
+  "outcomes": {
+    "_about": "group decides which resolution bucket a conversation lands in; the first matching group in resolution order wins (booked, cart, case, answered_with_data).",
+    "order_placed":    {"label": "Order placed",            "group": "booked"},
+    "order_cancelled": {"label": "Order cancelled",         "group": "booked"},
+    "cart_added":      {"label": "Added to cart",           "group": "cart"},
+    "payment_link":    {"label": "Payment link sent",       "group": "cart"},
+    "case_raised":     {"label": "Complaint raised",        "group": "case"},
+    "menu_shown":      {"label": "Menu shown",              "group": "answered_with_data"},
+    "store_found":     {"label": "Store found",             "group": "answered_with_data"},
+    "order_status":    {"label": "Order status shown",      "group": "answered_with_data"}
+  },
+
+  "contact_patterns": ["support@example\\.com", "\\+?1[ -]?555[ -]?0199\\b"],
+  "contact_closing_patterns": ["\\bif (nothing|it|the refund|your refund|the amount|your order)\\b.*\\b(arrive|reach|credit|reflect|show)", "\\bin the meantime\\b", "\\bif you (still )?(need|have) (any )?(more|further|other)\\b", "\\bfor (any|more) (other )?(help|queries|questions)\\b"],
+
+  "labels": {
+    "_about": "Dashboard wording for this business. Any key left out uses the neutral default.",
+    "contact": "support line",
+    "contact_subject": "The support line",
+    "booked_actions": "an order or a cancellation",
+    "failed_actions": "An order, cancellation or complaint call",
+    "bookings": "Orders placed and cancelled",
+    "carts": "Conversations with a cart add or payment link",
+    "carts_note": "Reached the cart or got a payment link (payment completes outside the chat).",
+    "buckets": {
+      "booked": "Done in chat (order placed or cancelled)",
+      "cart": "Cart or payment link, not yet ordered",
+      "case": "Complaint raised",
+      "contact_only": "Given the support line only"
+    }
+  },
+
+  "eligibility": {
+    "_about": "Rule-based, no AI. Applied only when customer message text is available (webhook export).",
+    "stop": "^\\W*(stop|unsubscribe|stop messages?|stop sending)\\W*$",
+    "auto_reply": "thank you for (contacting|reaching|your message|messaging)|we will (get back|contact|respond)|our team will|business hours|this is an automated|auto.?reply|currently unavailable|out of office",
+    "ack_only": "^\\W*(thank(s| you)?|thx|ok(ay|k)?|hi+|hello|hey|good (morning|night)|nice|great|yum|👍|🙏|done|yes|no)\\W*$",
+    "link_only": "^\\s*https?://\\S+\\s*$"
+  },
+
+  "intents": [
+    {"label": "Complaint / asked for a person", "pattern": "\\b(agent|human|representative|customer care|call me|call ?back|real person|complain|complaint|cold|stale|spilled|missing item|wrong item|charged twice)\\b|(talk|speak) (to|with) (a |an |the |your |some )?(person|team|someone|manager)"},
+    {"label": "Order status / delivery", "pattern": "\\b(where is|status|track|tracking|rider|driver|delivery|delivered|late|delay|eta|how long)\\b"},
+    {"label": "Payment / refund", "pattern": "\\b(pay|paid|payment|refund|charged|upi|card|cash|wallet|invoice|bill)\\b"},
+    {"label": "Menu / new order", "pattern": "\\b(order|menu|pizza|burger|pasta|salad|drink|dessert|combo|meal|veg|vegan|spicy|coupon|offer|deal|cart|add|size|large|medium|small|store|open)\\b"}
+  ],
+
+  "thresholds": {
+    "_about": "When a row on the operational dashboard is flagged. Rates are 0-1, latencies in ms.",
+    "tool_error_watch": 0.05,
+    "tool_error_act": 0.15,
+    "tool_latency_watch_ms": 3000,
+    "tool_latency_act_ms": 8000,
+    "reply_p90_watch_ms": 15000,
+    "reply_p90_act_ms": 25000,
+    "slow_turn_ms": 20000
+  },
+
+  "examples": {
+    "_about": "Checked by tests/test_profiles.py. contact is also used by the demo.",
+    "contact": "support@example.com",
+    "contact_handoff": ["Sorry about that. Please contact support@example.com with your order number."],
+    "contact_closing": ["Your refund is on its way. If it doesn't reflect in 5 days, write to support@example.com."],
+    "verdicts": {
+      "booked": ["{\"data\":{\"success\":true,\"order_placed\":true,\"orderId\":\"O1\"}}"],
+      "benign": ["{\"data\":{\"success\":false,\"msg\":\"STORE_CLOSED_FOR_DELIVERY\"}}", "{\"data\":{\"success\":false,\"msg\":\"COUPON_INVALID\"}}"],
+      "fail": ["{\"status\": \"FAILED\", \"errorMessages\": [\"Order placement failed\"]}"],
+      "ok": ["{\"data\":{\"success\":true,\"cart_id\":\"C1\"}}"]
+    },
+    "tools": {
+      "place_order": "write",
+      "view_cart": "shopping",
+      "track_delivery": "lookup",
+      "refresh_auth_token": "internal"
+    },
+    "intents": {
+      "where is my food": "Order status / delivery",
+      "my order was cold, I want a refund": "Complaint / asked for a person",
+      "I want to order a pizza": "Menu / new order"
+    }
+  }
+}

@@ -66,6 +66,16 @@ jobs:
           test -d evals
           test -d skills
 
+      - name: Run dashboards tests (standard library only)
+        working-directory: mba-agent-dashboards
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Dashboards demo renders without a token
+        working-directory: mba-agent-dashboards
+        run: |
+          python3 -m mba_dashboards demo
+          test -s out-demo/index.html
+
       - name: Every bundled skill has a SKILL.md with name and description
         run: |
           status=0

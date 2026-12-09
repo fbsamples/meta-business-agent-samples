@@ -15,6 +15,7 @@ The repository contains standalone skills and a larger configuration kit with bu
 | Skill | What it does |
 | --- | --- |
 | [`mba-agent-kit`](./mba-agent-kit) | Configures and evaluates a Meta Business Agent through a CLI, with requirements and onboarding guidance. |
+| [`mba-agent-dashboards`](./mba-agent-dashboards) | Builds daily operations and outcome dashboards for a live agent from the Insights + Observability APIs, driven by a per-business profile. |
 
 ## Quick start
 
@@ -58,7 +59,7 @@ script instead of doing the arithmetic itself.
 ## Requirements
 
 The configuration kit requires Python 3.9+ and the dependencies listed in its
-[README](./mba-agent-kit/README.md). Its assistant skills live in
+[README](./mba-agent-kit/README.md). The dashboards need Python 3.10+ and no third-party packages. Its assistant skills live in
 `mba-agent-kit/agent-guidance/`, not at the kit root.
 
 ## Notes and limitations

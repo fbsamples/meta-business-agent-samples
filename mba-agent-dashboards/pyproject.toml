@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mba-agent-dashboards"
+version = "0.1.0"
+description = "Daily operational and outcome dashboards for a Meta Business Agent, from the public Insights + Observability APIs"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+mba-dashboards = "mba_dashboards.cli:main"
+
+[tool.setuptools]
+packages = ["mba_dashboards"]
