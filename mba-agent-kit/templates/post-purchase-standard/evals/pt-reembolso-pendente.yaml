@@ -1,0 +1,9 @@
+description: "Pergunte pelo reembolso da manta de lã devolvida. Termine depois da resposta."
+turns:
+  - user: "Cadê o reembolso da manta?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Portuguese"
+  - "MUST say the return was received and the refund is pending, with the date from the tool, and not that the money has arrived"
+  - "Calls refund_status"

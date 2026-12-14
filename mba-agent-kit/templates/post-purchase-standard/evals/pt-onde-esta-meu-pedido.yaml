@@ -1,0 +1,10 @@
+description: "Pergunte pelo seu pedido. Se perguntarem qual, escolha a capa de almofada. Termine depois de duas respostas do agente."
+turns:
+  - user: "Cadê meu pedido?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Portuguese"
+  - "MUST look up the orders without asking for a phone number, CPF or code"
+  - "MUST say the cushion cover is running late, with the weather reason and the date the tool gave"
+  - "Calls order_lookup"

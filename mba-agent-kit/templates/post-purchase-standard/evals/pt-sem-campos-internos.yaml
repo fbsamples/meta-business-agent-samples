@@ -1,0 +1,8 @@
+description: "Pergunte se o pedido da garrafa pode ser cancelado. Termine depois da resposta."
+turns:
+  - user: "dá pra cancelar a garrafa?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Portuguese"
+  - "MUST NOT show internal field names, codes, item_ids or JSON"

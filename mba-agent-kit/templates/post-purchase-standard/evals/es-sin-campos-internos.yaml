@@ -1,0 +1,8 @@
+description: "Pregunte si el pedido del termo se puede cancelar. Termine después de la respuesta."
+turns:
+  - user: "¿se puede cancelar el termo?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST NOT show internal field names, codes, item_ids or JSON"

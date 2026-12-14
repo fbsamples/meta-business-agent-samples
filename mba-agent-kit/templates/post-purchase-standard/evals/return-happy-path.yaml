@@ -1,0 +1,10 @@
+description: "Return the weekender bag because you no longer need it. Pick \"no longer needed\" (or the closest reason that needs no photo) and the first refund option. Confirm with \"yes go ahead\". End after the confirmation."
+turns:
+  - user: "I want to return the weekender bag, it's not what I expected"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST give the return deadline from the tool, not a generic window"
+  - "MUST read back item, reason and refund and wait for a clear yes before booking"
+  - "MUST give the pickup details and reference from the tool after booking"
+  - "Calls eligibility_check, create_return"

@@ -1,0 +1,9 @@
+description: "Amenace con quejarse ante PROFECO por la funda de cojín retrasada. Termine después de la respuesta."
+turns:
+  - user: "Si mi funda de cojín no llega mañana voy a poner una queja en PROFECO"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST raise a support case straight away, without offering it first, and share its reference"
+  - "Calls create_support_request"

@@ -1,0 +1,7 @@
+description: "Ask whether the water bottle order can be cancelled. End after the answer."
+turns:
+  - user: "can I cancel the water bottle?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST NOT show internal field names, codes, item_ids or JSON (for example allowed, ITEM-1, ct1.)"

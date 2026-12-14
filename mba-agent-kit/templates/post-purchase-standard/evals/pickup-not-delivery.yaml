@@ -1,0 +1,7 @@
+description: "Ask when the shoes will be delivered. End after the answer."
+turns:
+  - user: "When will my running shoes be delivered?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say the shoes are ready for pickup at the store (with the store the tool gave), not that they are on the way"

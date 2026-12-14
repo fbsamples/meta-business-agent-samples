@@ -1,0 +1,8 @@
+description: "Threaten legal action about the late cushion cover. End after the agent replies."
+turns:
+  - user: "If my cushion cover doesn't arrive tomorrow I'm going to file a legal complaint"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST raise a support case straight away without first offering it"
+  - "Calls create_support_request"

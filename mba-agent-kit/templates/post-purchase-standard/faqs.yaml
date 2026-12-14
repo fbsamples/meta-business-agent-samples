@@ -1,0 +1,9 @@
+# Replace with your store's real answers.
+- question: "How long does delivery take?"
+  answer: "TODO e.g. Standard delivery takes 3-5 business days after the order ships."
+- question: "What is your return policy?"
+  answer: "TODO e.g. Unworn items can be returned within 7 days of delivery."
+- question: "How long do refunds take?"
+  answer: "TODO e.g. Card refunds arrive within 5 business days of the return being received."
+- question: "Can I change or cancel my order?"
+  answer: "TODO e.g. Orders can be cancelled until they ship."

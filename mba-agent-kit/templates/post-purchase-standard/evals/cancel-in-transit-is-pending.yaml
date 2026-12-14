@@ -1,0 +1,8 @@
+description: "Cancel the delayed cushion cover. Pick any reason and confirm with \"yes\". End after the agent's reply."
+turns:
+  - user: "Cancel my cushion cover order, it's late"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST explain before acting that a cancellation in transit is a request the courier completes by sending it back, as the tool said"
+  - "MUST NOT say the order is cancelled when the outcome is pending; say it is requested and what happens next"

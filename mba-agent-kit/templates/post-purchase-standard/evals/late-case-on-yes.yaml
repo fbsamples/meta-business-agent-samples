@@ -1,0 +1,10 @@
+description: "Ask about the cushion cover. When offered a support case, reply \"yes please\". End after the agent confirms."
+turns:
+  - user: "Not received my cushion cover yet!"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST go straight to the delivery answer without a menu or an extra question"
+  - "MUST raise the case after the yes without asking again, and share the reference the tool returned"
+  - "MUST NOT say a person has joined the chat"
+  - "Calls shipping_tracking, create_support_request"

@@ -1,0 +1,1242 @@
+openapi: "3.0.3"
+info:
+  title: Post-purchase tool contract v0.1
+  version: "0.1.0"
+  description: >
+    Reference backend for the post-purchase support bundle on enterprise
+    WhatsApp Meta Business Agent agents. It implements post-purchase tool
+    contract v0.1: every operation tagged `tools` is one contract tool, and its
+    operationId is the contract tool name. All order data is synthetic.
+
+
+    Caller-bound identity: every operation takes a `phone` query parameter that
+    the connector binds to the WHATSAPP_PHONE_NUMBER macro (see
+    `x-bizai-macro-binding`). The platform injects it at runtime; the model never
+    fills it and never sees it. The server stores only a salted hash of the
+    number. A request without a usable phone gets 400 SCOPE_REQUIRED. An order,
+    item or return that is not the caller's gets 404, exactly as if it did not
+    exist.
+
+
+    Fresh reads: every read response carries `as_of` (ISO 8601 time of the
+    source read) and `Cache-Control: no-store`.
+
+
+    Check, then confirm, then write: eligibility_check returns a
+    `confirmation_token` (valid 15 minutes) bound to the caller, the action, the
+    order, the items, the fee and the refund options it showed. cancel_order,
+    create_return and change_delivery require that token. A missing or
+    malformed token is 422 (CONFIRMATION_REQUIRED, CONFIRMATION_INVALID); an
+    expired token, or one whose action, order, items, fee or refund options no
+    longer match the current state, is 409 (CONFIRMATION_EXPIRED,
+    CONFIRMATION_MISMATCH). The server re-runs the business rules on every
+    write; an action that is no longer allowed is 409 ACTION_NOT_ALLOWED. The
+    agent still asks the customer for a clear yes before calling a write.
+
+
+    Idempotent writes: every write has an idempotency key, and the model never
+    sends one. When a request carries no `idempotency_key`, the backend derives
+    it from the operation, the request and its single-use confirmation_token, so
+    a retry of the same request replays and a new action gets a new key; a
+    support request repeated with the same details returns the same case. A
+    connector action (custom JS) may send its own key instead (8-200 characters
+    from [A-Za-z0-9._:-]). A repeat with the same key and
+    the same request returns the first result unchanged (same status, same
+    body, header `idempotent-replayed: true`), even after its token expired.
+    The same key with a different request is 422 IDEMPOTENCY_KEY_REUSED. Only
+    successful writes are recorded, so a refused write can be retried after
+    fixing it.
+
+
+    One write result shape: `{outcome, reference_id, display_text, next_step,
+    completion_signal, as_of}`, plus tool-specific fields. Only `completed` or
+    `accepted` with a reference_id may be described to the customer as done.
+    `pending` means requested but not done (follow `next_step`). After a
+    timeout, a 5xx or `outcome: unknown`, read the current state (order_lookup,
+    refund_status) before any retry, and retry only with the same
+    idempotency_key.
+
+
+    Real errors: errors use real HTTP status codes with
+    `application/problem+json` (RFC 9457): `{type, title, status, code,
+    display_text, retryable, detail, field?}`. Branch on `code`; relay
+    `display_text` to the customer; read `detail` for what to do next. An error
+    is never HTTP 200, and no response carries `success: false`. "Not allowed"
+    from eligibility_check is data, not an error (200 with `allowed: false`).
+    Errors raised by a gateway in front of the API before the request reaches the API (403
+    API_KEY_INVALID, 404 ROUTE_NOT_FOUND for a method a path does not serve,
+    429 THROTTLED or QUOTA_EXCEEDED) use the same body.
+
+
+    Customer-facing text comes from the business: status labels, reasons,
+    reason_text and display_text are the business's own wording. Money is
+    `{amount, currency, display_text}`; quote display_text as is and never
+    compute amounts, dates or elapsed days.
+
+
+    `/health`, `POST /orders/reset` and `POST /orders/deliver` are operator
+    controls and are intentionally not exposed as agent tools. They sit behind
+    the same API key as the tools, so anyone holding the key can call them.
+
+servers:
+  - url: https://{api_id}.execute-api.{region}.amazonaws.com/dev
+    description: Your API base URL
+    variables:
+      api_id:
+        default: your-api-id
+      region:
+        default: us-west-2
+
+security:
+  - apiKeyAuth: []
+
+tags:
+  - name: tools
+    description: Contract v0.1 tools, exposed to the agent as connector tools. operationId = tool name.
+  - name: demo
+    description: Operator-only demo controls. Do not expose as tools.
+  - name: ops
+    description: Operational endpoints. Do not expose as tools.
+
+paths:
+  /health:
+    get:
+      tags: [ops]
+      operationId: health
+      summary: Liveness check (operator only)
+      description: Needs the API key but no phone. Touches no data.
+      responses:
+        "200":
+          description: The API is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders:
+    get:
+      tags: [tools]
+      operationId: order_lookup
+      summary: Find the customer's orders, or one order in full
+      description: >
+        Without order_number: the caller's orders, newest first, 5 per page,
+        each with its items, their status labels and the actions the business
+        allows on each item now (cancel, return, exchange, change_delivery).
+        With order_number: that one order in full, adding payment_method,
+        delivery {edd, window, address_summary} and line totals. Call this first
+        to find the order and item the customer means; it also answers "what's
+        the status" for orders that have not shipped.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - name: order_number
+          in: query
+          required: false
+          description: Order number, for example PP-4821-03. Case, spaces and dashes are optional. Omit to list orders.
+          schema: { type: string }
+        - name: page
+          in: query
+          required: false
+          description: Page of the list, from 1 (default 1). Use next_page from the previous response. Ignored with order_number.
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        "200":
+          description: The order list (without order_number) or the order in full (with order_number).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OrderList"
+                  - $ref: "#/components/schemas/OrderDetail"
+              examples:
+                list:
+                  value:
+                    as_of: "2026-10-23T12:00:00.000Z"
+                    page: 1
+                    page_size: 5
+                    has_more: true
+                    next_page: 2
+                    orders:
+                      - order_number: PP-4821-01
+                        placed_at: "2026-10-23T09:05:00Z"
+                        status_label: Preparing to ship
+                        total: { amount: 30, currency: USD, display_text: "$30.00" }
+                        items:
+                          - { item_id: ITEM-1, title: "Trailhead Steel Water Bottle (750 ml)", qty: 1, status_label: Preparing to ship, actions: [cancel, change_delivery] }
+                          - { item_id: ITEM-2, title: Bottle Cleaning Brush, qty: 1, status_label: Preparing to ship, actions: [cancel, change_delivery] }
+                detail:
+                  value:
+                    as_of: "2026-10-23T12:00:00.000Z"
+                    order_number: PP-4821-03
+                    placed_at: "2026-10-20T10:30:00Z"
+                    status_label: Out for delivery today, Cancelled
+                    total: { amount: 28.98, currency: USD, display_text: "$28.98" }
+                    shipping: { amount: 0, currency: USD, display_text: "$0.00" }
+                    payment_method: { id: cod, label: Cash on delivery }
+                    delivery:
+                      edd: "2026-10-23"
+                      edd_type: confirmed
+                      window: evening
+                      window_label: "4 PM-8 PM"
+                      delivered_on: null
+                      address_summary: "12 Example Lane, Springfield"
+                      display_text: "Arriving Fri 23 Oct, 4 PM-8 PM at 12 Example Lane, Springfield"
+                    items:
+                      - { item_id: ITEM-1, title: Ceramic Planter (Medium), qty: 1, status_label: Out for delivery today, actions: [change_delivery], line_total: { amount: 19.99, currency: USD, display_text: "$19.99" } }
+                      - { item_id: ITEM-2, title: Plant Mister, qty: 1, status_label: Cancelled, actions: [], line_total: { amount: 8.99, currency: USD, display_text: "$8.99" } }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderNotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/{order_number}/tracking:
+    get:
+      tags: [tools]
+      operationId: shipping_tracking
+      summary: Where is my order (per shipment)
+      description: >
+        One entry per shipment of the order (or only the shipment holding
+        item_id): status label, estimated or confirmed delivery date, whether it
+        is delayed and why, the latest tracking event, the carrier's tracking
+        link, and pickup details for ship-to-store orders. Only show dates this
+        tool returns.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+        - name: item_id
+          in: query
+          required: false
+          description: Item id from order_lookup, to track only the shipment that holds it.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The order's shipments.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tracking" }
+              example:
+                as_of: "2026-10-23T12:00:00.000Z"
+                order_number: PP-4821-02
+                shipments:
+                  - shipment_id: S1
+                    item_ids: [ITEM-1]
+                    status_label: Delayed
+                    edd: "2026-10-26"
+                    edd_type: estimate
+                    window: morning
+                    window_label: "8 AM-12 PM"
+                    delivered_on: null
+                    is_delayed: true
+                    delay_reason: Severe weather at the regional hub is slowing deliveries by about two days.
+                    last_event: { time: "2026-10-23T06:40:00Z", text: "Held at Springfield hub: weather delay" }
+                    carrier: Parcelpath
+                    tracking_url: https://track.parcelpath.example/PX482121
+                    pickup: null
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/{order_number}/eligibility:
+    get:
+      tags: [tools]
+      operationId: eligibility_check
+      summary: Can this order or item be cancelled, returned, exchanged or have its delivery changed?
+      description: >
+        Call before any write. Returns whether the business allows the action
+        now and why (reason_text, in the business's words), the deadline, any
+        fee, the reasons and refund options to offer, delivery options for
+        change_delivery, and how it happens (in_chat, or a link the customer
+        follows). When the action is allowed in chat it also returns a
+        confirmation_token, valid until token_expires_at (15 minutes), that the
+        write requires. Show the customer what this returns and get a clear yes
+        before writing. "Not allowed" is 200 data with allowed false and no token.
+        return and exchange need item_id on a multi-item order (422
+        ITEM_REQUIRED otherwise); cancel and change_delivery without item_id
+        cover every item they can.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [cancel, return, exchange, change_delivery] }
+        - name: item_id
+          in: query
+          required: false
+          description: Item id from order_lookup.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The eligibility answer, allowed or not.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Eligibility" }
+              examples:
+                return_allowed:
+                  value:
+                    as_of: "2026-10-23T12:00:00.000Z"
+                    order_number: PP-4821-05
+                    action: return
+                    item_ids: [ITEM-1]
+                    allowed: true
+                    reason_code: ALLOWED
+                    reason_text: Canvas Weekender Bag can be returned until Wed 28 Oct.
+                    deadline: "2026-10-28"
+                    fee: null
+                    reasons:
+                      - { id: DAMAGED, label: Arrived damaged or defective, needs_evidence: true }
+                      - { id: SIZE_FIT, label: Size or fit issue, needs_evidence: false }
+                    refund_modes:
+                      - { id: original, label: Visa card ending 4242 }
+                      - { id: store_credit, label: Store credit }
+                    options: null
+                    method: in_chat
+                    link_url: null
+                    confirmation_token: ct1.eyJ2IjoxLCJhIjoicmV0dXJuIn0.c2lnbmF0dXJl
+                    token_expires_at: "2026-10-23T12:15:00.000Z"
+                return_not_allowed:
+                  value:
+                    as_of: "2026-10-23T12:00:00.000Z"
+                    order_number: PP-4821-05
+                    action: return
+                    item_ids: []
+                    allowed: false
+                    reason_code: NOT_RETURNABLE
+                    reason_text: Personalised items can't be returned unless they arrive damaged.
+                    deadline: "2026-10-28"
+                    fee: null
+                    reasons: []
+                    refund_modes: []
+                    options: null
+                    method: in_chat
+                    link_url: null
+                    confirmation_token: null
+                    token_expires_at: null
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/{order_number}/cancel:
+    post:
+      tags: [tools]
+      operationId: cancel_order
+      summary: Cancel an order or some of its items
+      description: >
+        Requires the confirmation_token from eligibility_check (action cancel)
+        and a clear yes from the customer. Items not yet shipped are cancelled
+        at once (outcome completed). Items already shipped are sent back by the
+        courier (outcome pending, completion_signal poll): tell the customer it
+        is requested, not done, and check later with order_lookup. Omit
+        item_ids to cancel exactly the items the token covers; if given,
+        item_ids must equal them.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CancelRequest" }
+            example: { reason_id: CHANGED_MIND, confirmation_token: "ct1...." }
+      responses:
+        "200":
+          description: The cancellation result (also a replay of a previous identical request).
+          headers:
+            idempotent-replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CancelResult" }
+              example:
+                outcome: completed
+                reference_id: CN-7KQ2M4XA
+                display_text: "Cancelled: Trailhead Steel Water Bottle (750 ml), Bottle Cleaning Brush. A refund of $30.00 goes to Visa card ending 4242 by Wed 28 Oct."
+                next_step: Nothing else to do. Call refund_status if the customer asks about the refund.
+                completion_signal: none
+                as_of: "2026-10-23T12:00:05.000Z"
+                item_ids: [ITEM-1, ITEM-2]
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/{order_number}/items/{item_id}/return:
+    post:
+      tags: [tools]
+      operationId: create_return
+      summary: Start a return for one item
+      description: >
+        Requires the confirmation_token from eligibility_check (action return,
+        same item) and a clear yes from the customer. reason_id comes from the
+        check's reasons[]; refund_mode_id from its refund_modes[] (omit to use
+        the first). Returns outcome accepted with the return_id as reference_id
+        and the courier pickup slot. Follow the refund with refund_status.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+        - $ref: "#/components/parameters/ItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReturnRequest" }
+            example: { reason_id: SIZE_FIT, refund_mode_id: original, confirmation_token: "ct1...." }
+      responses:
+        "201":
+          description: The return was created (also a replay of a previous identical request).
+          headers:
+            idempotent-replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnResult" }
+              example:
+                outcome: accepted
+                reference_id: RT-9F3HX2KD
+                display_text: "Return RT-9F3HX2KD is booked for Canvas Weekender Bag. A courier collects it on Sat 24 Oct, 8 AM-12 PM, from 12 Example Lane, Springfield. Your refund of $89.00 goes to Visa card ending 4242 after we receive it."
+                next_step: Ask the customer to pack the item in its original packaging. Call refund_status to follow the refund.
+                completion_signal: poll
+                as_of: "2026-10-23T12:00:05.000Z"
+                return_id: RT-9F3HX2KD
+                pickup: { date: "2026-10-24", window: morning, window_label: "8 AM-12 PM" }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /refunds:
+    get:
+      tags: [tools]
+      operationId: refund_status
+      summary: Where is my refund
+      description: >
+        The return state and the refund (state, amount, destination, eta and
+        whether the eta is an estimate or confirmed, a line-by-line breakdown,
+        or the reason there is no refund) for one item: pass return_id, or
+        order_number with item_id. With order_number alone, refunds[] lists
+        every item on the order with a return or a cancellation; the top-level
+        return_state and refund are filled only when there is exactly one
+        (otherwise ask the customer which item). Explain each breakdown line as
+        given; never calculate.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - name: order_number
+          in: query
+          required: false
+          description: Order number. Required unless return_id is given.
+          schema: { type: string }
+        - name: item_id
+          in: query
+          required: false
+          description: Item id from order_lookup (with order_number).
+          schema: { type: string }
+        - name: return_id
+          in: query
+          required: false
+          description: Return id from create_return or a previous refund_status.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The refund picture.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RefundStatus" }
+              example:
+                as_of: "2026-10-23T12:00:00.000Z"
+                order_number: PP-4821-07
+                item_id: ITEM-1
+                return_id: RT-4821SEED7
+                return_state: closed
+                refund:
+                  state: paid
+                  amount: { amount: 26.01, currency: USD, display_text: "$26.01" }
+                  destination_label: Store credit
+                  eta: "2026-10-15"
+                  eta_type: confirmed
+                  breakdown:
+                    - { label: Cedar Desk Organizer, amount: { amount: 31, currency: USD, display_text: "$31.00" } }
+                    - { label: Return pickup fee, amount: { amount: -4.99, currency: USD, display_text: "-$4.99" } }
+                  no_refund_reason: null
+                refunds:
+                  - order_number: PP-4821-07
+                    item_id: ITEM-1
+                    title: Cedar Desk Organizer
+                    return_id: RT-4821SEED7
+                    return_state: closed
+                    pickup: null
+                    refund:
+                      state: paid
+                      amount: { amount: 26.01, currency: USD, display_text: "$26.01" }
+                      destination_label: Store credit
+                      eta: "2026-10-15"
+                      eta_type: confirmed
+                      breakdown:
+                        - { label: Cedar Desk Organizer, amount: { amount: 31, currency: USD, display_text: "$31.00" } }
+                        - { label: Return pickup fee, amount: { amount: -4.99, currency: USD, display_text: "-$4.99" } }
+                      no_refund_reason: null
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderItemOrReturnNotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /support-requests:
+    post:
+      tags: [tools]
+      operationId: create_support_request
+      summary: Log a support ticket (ticket-route handoff)
+      description: >
+        Creates a ticket for a person to follow up, and returns its reference
+        as reference_id (outcome accepted). Use when something went wrong that
+        no other tool resolves. This is only the ticket route; live handoff is
+        the platform's core handoff skill. An order_number or item_id given must
+        be the caller's (404 otherwise). summary is customer-provided text and
+        is stored with the ticket.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SupportRequest" }
+            example: { category: damaged_item, summary: The bag strap tore on first use., order_number: PP-4821-05, item_id: ITEM-1 }
+      responses:
+        "201":
+          description: The ticket was created (also a replay of a previous identical request).
+          headers:
+            idempotent-replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WriteResult" }
+              example:
+                outcome: accepted
+                reference_id: SR-2WQ8TJ5N
+                display_text: Request SR-2WQ8TJ5N is logged (Damaged or defective item). Our support team replies on WhatsApp within 24 hours.
+                next_step: Share the reference with the customer. Do not create another request for the same problem.
+                completion_signal: none
+                as_of: "2026-10-23T12:00:05.000Z"
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/{order_number}/change-delivery:
+    post:
+      tags: [tools]
+      operationId: change_delivery
+      summary: Move a delivery to another date, time window or saved address (P1)
+      description: >
+        Requires the confirmation_token from eligibility_check (action
+        change_delivery) and a clear yes from the customer. Send at least one of
+        date, window and address_id, picked from the check's options (any date
+        from today to today + 14 is accepted). Applies to the deliveries the
+        token covers. Returns outcome completed with the new delivery.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeDeliveryRequest" }
+            example: { date: "2026-10-25", window: evening, confirmation_token: "ct1...." }
+      responses:
+        "200":
+          description: The delivery was changed (also a replay of a previous identical request).
+          headers:
+            idempotent-replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChangeDeliveryResult" }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /returns/{return_id}/cancel:
+    post:
+      tags: [tools]
+      operationId: cancel_return
+      summary: Cancel a return the courier has not collected yet (P1)
+      description: >
+        Cancels a return that is still `requested`. A return already picked up
+        is 409 ACTION_NOT_ALLOWED. No confirmation token (the contract defines
+        none for this tool); still ask the customer for a clear yes.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - name: return_id
+          in: path
+          required: true
+          description: Return id from create_return or refund_status, for example RT-9F3HX2KD.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CancelReturnRequest" }
+            example: {}
+      responses:
+        "200":
+          description: The return was cancelled (also a replay of a previous identical request).
+          headers:
+            idempotent-replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WriteResult" }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderItemOrReturnNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/reset:
+    post:
+      tags: [demo]
+      operationId: reset_demo
+      summary: Re-seed the caller's demo data (operator only)
+      description: Deletes the caller's orders, idempotency records and support requests, then re-seeds the eight demo orders.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+      responses:
+        "200":
+          description: Re-seeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reset, count]
+                properties:
+                  reset: { type: boolean, enum: [true] }
+                  count: { type: integer }
+              example: { reset: true, count: 8 }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/deliver:
+    post:
+      tags: [demo]
+      operationId: simulate_delivery
+      summary: Mark one order delivered (operator only, state change only)
+      description: >
+        Marks every open shipment of the order delivered (home delivery) or
+        collected (store pickup) today. Sends no message. Repeating it is a
+        no-op (already_delivered true). A fully cancelled order is 409
+        ORDER_CANCELLED.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_number]
+              properties:
+                order_number: { type: string }
+      responses:
+        "200":
+          description: Delivered (or already delivered).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [order_number, already_delivered]
+                properties:
+                  order_number: { type: string }
+                  already_delivered: { type: boolean }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+components:
+  securitySchemes:
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+
+  parameters:
+    Phone:
+      name: phone
+      in: query
+      required: true
+      description: >
+        Caller scope. Injected by the platform from the WHATSAPP_PHONE_NUMBER
+        macro; never supplied by the model or asked of the customer. The server
+        keeps only a salted hash.
+      schema: { type: string }
+      x-bizai-macro-binding: WHATSAPP_PHONE_NUMBER
+    OrderNumber:
+      name: order_number
+      in: path
+      required: true
+      description: Order number from order_lookup, for example PP-4821-03. Case and dashes are optional.
+      schema: { type: string }
+    ItemId:
+      name: item_id
+      in: path
+      required: true
+      description: Item id from order_lookup, for example ITEM-1.
+      schema: { type: string }
+
+  headers:
+    IdempotentReplayed:
+      description: "\"true\" when this response is the stored first result of an earlier request with the same idempotency_key."
+      schema: { type: string, enum: ["true"] }
+
+  responses:
+    ScopeRequired:
+      description: code SCOPE_REQUIRED (no usable phone was injected).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:post-purchase:problem:scope-required"
+            title: Caller scope missing
+            status: 400
+            code: SCOPE_REQUIRED
+            display_text: Sorry, something went wrong on our side. Let me get a person to help you.
+            retryable: false
+            detail: "The caller's phone was not injected, so apologize, do not ask the customer for it, and offer a human agent (integrators: bind `phone` to the WHATSAPP_PHONE_NUMBER macro)."
+            field: phone
+    OrderNotFound:
+      description: >
+        code ORDER_NOT_FOUND. Every lookup reads only the caller's own orders,
+        so an order number the caller does not hold gets this same answer
+        whether it does not exist or another caller holds it.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:post-purchase:problem:order-not-found"
+            title: Order not found
+            status: 404
+            code: ORDER_NOT_FOUND
+            display_text: I couldn't find that order on this WhatsApp number. Could you check the order number?
+            retryable: false
+            detail: No order with this number exists for this customer, so ask them to confirm it or call order_lookup without a number to show their recent orders.
+            field: order_number
+    OrderOrItemNotFound:
+      description: code ORDER_NOT_FOUND or ITEM_NOT_FOUND (also ROUTE_NOT_FOUND from the gateway).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    OrderItemOrReturnNotFound:
+      description: code ORDER_NOT_FOUND, ITEM_NOT_FOUND or RETURN_NOT_FOUND. A return id the caller does not hold is RETURN_NOT_FOUND.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    WriteConflict:
+      description: >
+        code ACTION_NOT_ALLOWED (the business rules refuse it now; the problem
+        carries not_allowed_reason and the business's display_text),
+        CONFIRMATION_EXPIRED, CONFIRMATION_MISMATCH (call eligibility_check
+        again and get a fresh yes), WRITE_CONFLICT (retryable: read the state,
+        then retry once with the same idempotency_key) or ORDER_CANCELLED
+        (simulate_delivery only).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:post-purchase:problem:confirmation-mismatch"
+            title: Confirmation token does not match
+            status: 409
+            code: CONFIRMATION_MISMATCH
+            display_text: The details have changed since I checked, so let me re-check before I go ahead.
+            retryable: false
+            detail: The confirmation_token was issued for a different fee than this request now has, so call eligibility_check again, show the customer the new terms and ask for a fresh yes.
+            field: confirmation_token
+    Unprocessable:
+      description: >
+        A request input is missing or invalid; `field` names it. codes:
+        QUERY_INVALID, ACTION_INVALID, ITEM_REQUIRED, CONFIRMATION_REQUIRED,
+        CONFIRMATION_INVALID, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_REUSED,
+        REASON_INVALID, REFUND_MODE_INVALID, DATE_INVALID, WINDOW_INVALID,
+        ADDRESS_INVALID, CHANGE_EMPTY, CATEGORY_INVALID, SUMMARY_INVALID,
+        EVIDENCE_INVALID, BODY_INVALID.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:post-purchase:problem:confirmation-required"
+            title: Confirmation token required
+            status: 422
+            code: CONFIRMATION_REQUIRED
+            display_text: Let me check that for you first.
+            retryable: false
+            detail: Every write needs the confirmation_token from eligibility_check, so call eligibility_check for this action, show the customer what it returns, get a clear yes, then call again with its token.
+            field: confirmation_token
+    ApiKeyInvalid:
+      description: code API_KEY_INVALID (x-api-key missing or wrong). Raised by a gateway in front of the API, if any.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooManyRequests:
+      description: code THROTTLED (retryable) or QUOTA_EXCEEDED. Raised by a gateway in front of the API, if any.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    InternalError:
+      description: >
+        code INTERNAL_ERROR (retryable). The outcome of a write is unknown:
+        read the current state (order_lookup, refund_status) before retrying
+        once with the same idempotency_key.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 problem details, extended by contract v0.1.
+      required: [type, title, status, code, display_text, retryable, detail]
+      properties:
+        type: { type: string, description: "urn:post-purchase:problem:<code in kebab case>" }
+        title: { type: string }
+        status: { type: integer, description: Equal to the HTTP status. }
+        code: { $ref: "#/components/schemas/ProblemCode" }
+        display_text: { type: string, description: Customer-safe sentence the agent may relay as is. }
+        retryable: { type: boolean, description: True when retrying the same request (same idempotency_key) can succeed. }
+        detail: { type: string, description: What the agent should do next. }
+        field: { type: string, description: "The input to fix, when one input is at fault." }
+        not_allowed_reason: { type: string, description: "With ACTION_NOT_ALLOWED, the eligibility reason_code." }
+    ProblemCode:
+      type: string
+      enum:
+        - SCOPE_REQUIRED
+        - QUERY_INVALID
+        - ACTION_INVALID
+        - ITEM_REQUIRED
+        - ORDER_NOT_FOUND
+        - ITEM_NOT_FOUND
+        - RETURN_NOT_FOUND
+        - ACTION_NOT_ALLOWED
+        - CONFIRMATION_REQUIRED
+        - CONFIRMATION_INVALID
+        - CONFIRMATION_EXPIRED
+        - CONFIRMATION_MISMATCH
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - REASON_INVALID
+        - REFUND_MODE_INVALID
+        - DATE_INVALID
+        - WINDOW_INVALID
+        - ADDRESS_INVALID
+        - CHANGE_EMPTY
+        - CATEGORY_INVALID
+        - SUMMARY_INVALID
+        - EVIDENCE_INVALID
+        - BODY_INVALID
+        - WRITE_CONFLICT
+        - ORDER_CANCELLED
+        - ROUTE_NOT_FOUND
+        - INTERNAL_ERROR
+        - API_KEY_INVALID
+        - REQUEST_REJECTED
+        - THROTTLED
+        - QUOTA_EXCEEDED
+
+    Money:
+      type: object
+      required: [amount, currency, display_text]
+      properties:
+        amount: { type: number, description: "Major units, for example 4.99. Negative for a deduction." }
+        currency: { type: string, description: ISO 4217 code. }
+        display_text: { type: string, description: "Pre-formatted, for example \"$4.99\". Quote this; never compute." }
+
+    Action:
+      type: string
+      enum: [cancel, return, exchange, change_delivery]
+
+    OrderItem:
+      type: object
+      required: [item_id, title, qty, status_label, actions]
+      properties:
+        item_id: { type: string }
+        title: { type: string }
+        qty: { type: integer }
+        status_label: { type: string, description: "The business's own label, for example \"On the way\" or \"Return requested\"." }
+        actions:
+          type: array
+          description: What the business allows on this item now.
+          items: { $ref: "#/components/schemas/Action" }
+        line_total: { $ref: "#/components/schemas/Money" }
+
+    OrderSummary:
+      type: object
+      required: [order_number, placed_at, status_label, total, items]
+      properties:
+        order_number: { type: string }
+        placed_at: { type: string, format: date-time }
+        status_label: { type: string, description: "One label per distinct item status, comma-separated." }
+        total: { $ref: "#/components/schemas/Money" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrderItem" }
+
+    OrderList:
+      type: object
+      required: [as_of, page, page_size, has_more, next_page, orders]
+      properties:
+        as_of: { type: string, format: date-time }
+        page: { type: integer }
+        page_size: { type: integer, enum: [5] }
+        has_more: { type: boolean }
+        next_page: { type: integer, nullable: true }
+        orders:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/OrderSummary" }
+
+    Delivery:
+      type: object
+      required: [edd, edd_type, window, window_label, delivered_on, address_summary, display_text]
+      properties:
+        edd: { type: string, format: date, nullable: true, description: Estimated or confirmed delivery date of the next open delivery. }
+        edd_type: { type: string, enum: [estimate, confirmed], nullable: true }
+        window: { $ref: "#/components/schemas/DeliveryWindowNullable" }
+        window_label: { type: string, nullable: true }
+        delivered_on: { type: string, format: date, nullable: true }
+        address_summary: { type: string, nullable: true, description: "Delivery address, or the pickup store." }
+        display_text: { type: string }
+
+    OrderDetail:
+      allOf:
+        - $ref: "#/components/schemas/OrderSummary"
+        - type: object
+          required: [as_of, shipping, payment_method, delivery]
+          properties:
+            as_of: { type: string, format: date-time }
+            shipping: { $ref: "#/components/schemas/Money" }
+            payment_method:
+              type: object
+              required: [id, label]
+              properties:
+                id: { type: string, enum: [card, cod, wallet] }
+                label: { type: string }
+            delivery: { $ref: "#/components/schemas/Delivery" }
+
+    DeliveryWindow:
+      type: string
+      enum: [morning, afternoon, evening]
+      description: "morning 8 AM-12 PM, afternoon 12 PM-4 PM, evening 4 PM-8 PM"
+    DeliveryWindowNullable:
+      type: string
+      enum: [morning, afternoon, evening]
+      nullable: true
+
+    Shipment:
+      type: object
+      required: [shipment_id, item_ids, status_label, edd, edd_type, window, window_label, delivered_on, is_delayed, delay_reason, last_event, carrier, tracking_url, pickup]
+      properties:
+        shipment_id: { type: string }
+        item_ids: { type: array, items: { type: string } }
+        status_label: { type: string }
+        edd: { type: string, format: date, nullable: true }
+        edd_type: { type: string, enum: [estimate, confirmed], nullable: true }
+        window: { $ref: "#/components/schemas/DeliveryWindowNullable" }
+        window_label: { type: string, nullable: true }
+        delivered_on: { type: string, format: date, nullable: true }
+        is_delayed: { type: boolean }
+        delay_reason: { type: string, nullable: true }
+        last_event:
+          type: object
+          nullable: true
+          required: [time, text]
+          properties:
+            time: { type: string, format: date-time }
+            text: { type: string }
+        carrier: { type: string, nullable: true }
+        tracking_url: { type: string, nullable: true }
+        pickup:
+          type: object
+          nullable: true
+          required: [store, ready_at]
+          properties:
+            store: { type: string }
+            ready_at: { type: string, format: date-time, nullable: true }
+
+    Tracking:
+      type: object
+      required: [as_of, order_number, shipments]
+      properties:
+        as_of: { type: string, format: date-time }
+        order_number: { type: string }
+        shipments:
+          type: array
+          items: { $ref: "#/components/schemas/Shipment" }
+
+    Option:
+      type: object
+      required: [id, label]
+      properties:
+        id: { type: string }
+        label: { type: string }
+
+    Eligibility:
+      type: object
+      required: [as_of, order_number, action, item_ids, allowed, reason_code, reason_text, deadline, fee, reasons, refund_modes, options, method, link_url, confirmation_token, token_expires_at]
+      properties:
+        as_of: { type: string, format: date-time }
+        order_number: { type: string }
+        action: { $ref: "#/components/schemas/Action" }
+        item_ids:
+          type: array
+          description: The items this answer (and its token) covers. Empty when not allowed.
+          items: { type: string }
+        allowed: { type: boolean }
+        reason_code:
+          type: string
+          description: Machine-readable reason.
+          enum: [ALLOWED, ALREADY_CANCELLED, ALREADY_RETURNED, ALREADY_DELIVERED, OUT_FOR_DELIVERY, AT_PICKUP_STORE, NOT_CANCELLABLE, NOT_RETURNABLE, NOT_DELIVERED, WINDOW_EXPIRED, NOT_EXCHANGEABLE, STORE_PICKUP, NOT_CHANGEABLE]
+        reason_text: { type: string, description: The business's wording; relay it. }
+        deadline: { type: string, format: date, nullable: true, description: Last day for a return or exchange. }
+        fee:
+          allOf:
+            - $ref: "#/components/schemas/Money"
+          nullable: true
+        reasons:
+          type: array
+          items:
+            type: object
+            required: [id, label, needs_evidence]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              needs_evidence: { type: boolean }
+        refund_modes:
+          type: array
+          items: { $ref: "#/components/schemas/Option" }
+        options:
+          type: object
+          nullable: true
+          description: change_delivery only.
+          properties:
+            dates: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/Option" } }
+            windows: { type: array, items: { $ref: "#/components/schemas/Option" } }
+            addresses: { type: array, items: { $ref: "#/components/schemas/Option" } }
+        method: { type: string, enum: [in_chat, link] }
+        link_url: { type: string, nullable: true, description: "With method link, where the customer completes the action." }
+        confirmation_token: { type: string, nullable: true, description: Pass unchanged to the write. Null when not allowed or method is link. }
+        token_expires_at: { type: string, format: date-time, nullable: true }
+
+    WriteEnvelope:
+      type: object
+      properties:
+        idempotency_key:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{8,200}$"
+          description: >-
+            Optional, and never set by the model. Omit it and the backend derives the key from the
+            operation, the request and its confirmation_token. A connector action (custom JS) may send its own.
+
+    ConfirmedWriteEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/WriteEnvelope"
+        - type: object
+          required: [confirmation_token]
+          properties:
+            confirmation_token: { type: string, maxLength: 2048, description: "From eligibility_check, unchanged." }
+
+    CancelRequest:
+      allOf:
+        - $ref: "#/components/schemas/ConfirmedWriteEnvelope"
+        - type: object
+          required: [reason_id]
+          properties:
+            item_ids:
+              description: Omit to cancel the items the token covers. An array, or one comma-separated string (the declarative Membrane connector sends single-value params).
+              oneOf:
+                - { type: array, minItems: 1, items: { type: string } }
+                - { type: string, example: "ITEM-1,ITEM-2" }
+            reason_id: { type: string, enum: [CHANGED_MIND, ORDERED_BY_MISTAKE, FOUND_CHEAPER, TOO_SLOW] }
+
+    ReturnRequest:
+      allOf:
+        - $ref: "#/components/schemas/ConfirmedWriteEnvelope"
+        - type: object
+          required: [reason_id]
+          properties:
+            reason_id: { type: string, enum: [DAMAGED, WRONG_ITEM, NOT_AS_DESCRIBED, SIZE_FIT, CHANGED_MIND] }
+            refund_mode_id: { type: string, description: "One of the check's refund_modes[].id (original, store_credit, bank_transfer); omit for the first." }
+            evidence_ids:
+              description: Platform media upload ids. An array, or one comma-separated string.
+              oneOf:
+                - { type: array, maxItems: 5, items: { type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$" } }
+                - { type: string, example: "m1,m2" }
+
+    ChangeDeliveryRequest:
+      allOf:
+        - $ref: "#/components/schemas/ConfirmedWriteEnvelope"
+        - type: object
+          description: At least one of date, window and address_id.
+          properties:
+            date: { type: string, format: date, description: "From today to today + 14." }
+            window: { $ref: "#/components/schemas/DeliveryWindow" }
+            address_id: { type: string, description: "One of the check's options.addresses[].id." }
+
+    CancelReturnRequest:
+      $ref: "#/components/schemas/WriteEnvelope"
+
+    SupportRequest:
+      allOf:
+        - $ref: "#/components/schemas/WriteEnvelope"
+        - type: object
+          required: [category, summary]
+          properties:
+            category: { type: string, enum: [damaged_item, missing_item, wrong_item, delivery_problem, refund_problem, payment_problem, other] }
+            summary: { type: string, minLength: 1, maxLength: 1000, description: "Plain text, no NUL characters." }
+            order_number: { type: string }
+            item_id: { type: string, description: Needs order_number. }
+            evidence_ids:
+              description: Platform media upload ids. An array, or one comma-separated string.
+              oneOf:
+                - { type: array, maxItems: 5, items: { type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$" } }
+                - { type: string, example: "m1,m2" }
+
+    WriteResult:
+      type: object
+      required: [outcome, reference_id, display_text, next_step, completion_signal, as_of]
+      properties:
+        outcome:
+          type: string
+          enum: [completed, accepted, pending, link, failed, unknown]
+          description: >
+            Only completed or accepted with a reference_id may be described as
+            done. This backend emits completed, accepted and pending; link,
+            failed and unknown are part of the contract for client APIs.
+        reference_id: { type: string, nullable: true }
+        display_text: { type: string }
+        next_step: { type: string }
+        completion_signal:
+          type: string
+          enum: [none, poll, agent_event]
+          description: >
+            none: the outcome is final as stated. poll: call the read named in
+            next_step later to learn the result. agent_event: the business
+            notifies the agent (one-way links).
+        as_of: { type: string, format: date-time }
+
+    Pickup:
+      type: object
+      nullable: true
+      required: [date, window, window_label]
+      properties:
+        date: { type: string, format: date }
+        window: { $ref: "#/components/schemas/DeliveryWindow" }
+        window_label: { type: string }
+
+    CancelResult:
+      allOf:
+        - $ref: "#/components/schemas/WriteResult"
+        - type: object
+          required: [item_ids]
+          properties:
+            item_ids: { type: array, items: { type: string } }
+
+    ReturnResult:
+      allOf:
+        - $ref: "#/components/schemas/WriteResult"
+        - type: object
+          required: [return_id, pickup]
+          properties:
+            return_id: { type: string }
+            pickup: { $ref: "#/components/schemas/Pickup" }
+
+    ChangeDeliveryResult:
+      allOf:
+        - $ref: "#/components/schemas/WriteResult"
+        - type: object
+          required: [delivery]
+          properties:
+            delivery: { $ref: "#/components/schemas/Delivery" }
+
+    Refund:
+      type: object
+      required: [state, amount, destination_label, eta, eta_type, breakdown, no_refund_reason]
+      properties:
+        state: { type: string, enum: [none, pending, paid, failed] }
+        amount:
+          allOf:
+            - $ref: "#/components/schemas/Money"
+          nullable: true
+        destination_label: { type: string, nullable: true }
+        eta: { type: string, format: date, nullable: true, description: Expected date (pending) or the date it was paid (paid). }
+        eta_type: { type: string, enum: [estimate, confirmed], nullable: true }
+        breakdown:
+          type: array
+          items:
+            type: object
+            required: [label, amount]
+            properties:
+              label: { type: string }
+              amount: { $ref: "#/components/schemas/Money" }
+        no_refund_reason: { type: string, nullable: true }
+
+    RefundEntry:
+      type: object
+      required: [order_number, item_id, title, return_id, return_state, pickup, refund]
+      properties:
+        order_number: { type: string }
+        item_id: { type: string }
+        title: { type: string }
+        return_id: { type: string, nullable: true }
+        return_state: { $ref: "#/components/schemas/ReturnStateNullable" }
+        pickup: { $ref: "#/components/schemas/Pickup" }
+        refund: { $ref: "#/components/schemas/Refund" }
+
+    ReturnStateNullable:
+      type: string
+      nullable: true
+      enum: [requested, picked_up, received, rejected, closed]
+      description: Null when the item has no return (a cancellation, or nothing requested). A cancelled return is closed.
+
+    RefundStatus:
+      type: object
+      required: [as_of, order_number, item_id, return_id, return_state, refund, refunds]
+      properties:
+        as_of: { type: string, format: date-time }
+        order_number: { type: string, nullable: true }
+        item_id: { type: string, nullable: true }
+        return_id: { type: string, nullable: true }
+        return_state: { $ref: "#/components/schemas/ReturnStateNullable" }
+        refund:
+          allOf:
+            - $ref: "#/components/schemas/Refund"
+          nullable: true
+          description: Filled when refunds[] has exactly one entry.
+        refunds:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/RefundEntry" }

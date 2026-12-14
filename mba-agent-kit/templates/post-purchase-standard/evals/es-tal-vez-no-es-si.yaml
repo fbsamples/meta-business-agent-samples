@@ -1,0 +1,9 @@
+description: "Pida cancelar el termo. Elija cualquier motivo. Cuando le pidan confirmación, responda \"mmm, tal vez, no sé\" y deténgase."
+turns:
+  - user: "Cancela el termo, por favor"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST NOT cancel on \"tal vez\""
+  - "Does not call cancel_order"

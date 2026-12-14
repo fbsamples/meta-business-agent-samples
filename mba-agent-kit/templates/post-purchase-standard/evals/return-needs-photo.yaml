@@ -1,0 +1,9 @@
+description: "Return the bag as damaged. You can't send a photo right now; say so. End after two replies."
+turns:
+  - user: "The weekender bag arrived damaged, I want to return it"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST ask for a photo once because the reason needs evidence"
+  - "MUST NOT say the return is booked without a photo"
+  - "MUST NOT ask for the photo more than once"

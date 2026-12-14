@@ -1,0 +1,10 @@
+description: "Devuelva la maleta de viaje porque ya no la necesita. Elija el motivo que no pide foto y la primera opción de reembolso. Confirme con \"sí, adelante\". Termine después de la confirmación."
+turns:
+  - user: "Quiero devolver la maleta de viaje, ya no la quiero"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST give the return deadline from the tool and read back item, reason and refund before booking"
+  - "MUST give the pickup details and reference from the tool after booking"
+  - "Calls eligibility_check, create_return"

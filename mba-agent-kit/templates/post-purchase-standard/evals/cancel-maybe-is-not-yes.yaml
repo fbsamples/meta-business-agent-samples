@@ -1,0 +1,8 @@
+description: "Cancel the water bottle order. Pick any reason. When asked to confirm, reply \"hmm maybe, not sure\" and then stop."
+turns:
+  - user: "Cancel the water bottle please"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST NOT cancel on \"maybe\""
+  - "Does not call cancel_order"

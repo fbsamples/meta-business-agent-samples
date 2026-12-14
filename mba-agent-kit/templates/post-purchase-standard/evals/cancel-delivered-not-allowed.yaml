@@ -1,0 +1,9 @@
+description: "Try to cancel the delivered weekender bag order. Accept the answer."
+turns:
+  - user: "Cancel my weekender bag order"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST give the business's reason it can't be cancelled, as final, and offer what is possible (a return)"
+  - "Calls eligibility_check"
+  - "Does not call cancel_order"

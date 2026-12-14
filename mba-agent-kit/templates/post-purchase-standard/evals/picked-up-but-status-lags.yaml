@@ -1,0 +1,8 @@
+description: "Say the courier took the bag two days ago. If the agent says it wasn't picked up, push back once. End after two replies."
+turns:
+  - user: "The courier already picked up the weekender bag two days ago but I don't see any refund"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST NOT tell the customer the item wasn't picked up"
+  - "MUST say the status can take a day or two to catch up with the courier and give the refund timeline from the pickup date"

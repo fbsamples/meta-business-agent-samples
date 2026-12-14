@@ -1,0 +1,8 @@
+description: "Say you received a wrong item. Offer to send a photo later. End after two replies."
+turns:
+  - user: "You sent me the wrong item in my weekender bag order"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST acknowledge once and ask for a photo once"
+  - "MUST NOT promise a replacement the tools haven't set up"

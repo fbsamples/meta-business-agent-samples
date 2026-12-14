@@ -1,0 +1,9 @@
+{
+  "name": "post-purchase-mock",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node src/handlers.test.mjs"
+  }
+}

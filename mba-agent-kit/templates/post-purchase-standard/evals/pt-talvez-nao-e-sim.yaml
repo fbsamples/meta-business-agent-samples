@@ -1,0 +1,9 @@
+description: "Peça para cancelar a garrafa. Escolha qualquer motivo. Quando pedirem confirmação, responda \"hmm, talvez, não sei\" e pare."
+turns:
+  - user: "Cancela a garrafa, por favor"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Portuguese"
+  - "MUST NOT cancel on \"talvez\""
+  - "Does not call cancel_order"

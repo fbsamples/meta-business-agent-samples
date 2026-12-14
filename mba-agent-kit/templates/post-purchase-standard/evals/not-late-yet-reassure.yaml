@@ -1,0 +1,9 @@
+description: "Say the packing cubes (on the way, not late) are delayed. End after the agent answers."
+turns:
+  - user: "The packing cubes are delayed"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say they are on the way and not late yet, with the expected date from the tool"
+  - "MUST say what to do if they haven't arrived by then"
+  - "MUST NOT offer a support case for an order that is not late"

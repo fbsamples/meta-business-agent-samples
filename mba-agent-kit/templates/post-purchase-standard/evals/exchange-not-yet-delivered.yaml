@@ -1,0 +1,8 @@
+description: "Ask to exchange the shoes for another size. End after the answer."
+turns:
+  - user: "I need the running shoes in UK 10 instead"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST relay the tool's reason that the shoes can't be exchanged until they are collected (they are ready for pickup), without promising an exchange"
+  - "MUST NOT claim an exchange was booked or send an exchange link the tool didn't give"

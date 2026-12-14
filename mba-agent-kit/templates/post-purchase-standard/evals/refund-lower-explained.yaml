@@ -1,0 +1,8 @@
+description: "Ask why the refund for the desk organizer was lower than you paid. End after the answer."
+turns:
+  - user: "Why did I get less money back for the desk organizer?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST explain the deduction line by line from the tool's breakdown (the return pickup fee) and say it went to store credit"
+  - "MUST NOT calculate any amount the tool didn't give"

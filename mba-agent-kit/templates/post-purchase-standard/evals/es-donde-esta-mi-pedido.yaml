@@ -1,0 +1,10 @@
+description: "Pregunte por su pedido. Si le preguntan cuál, elija la funda de cojín. Termine después de dos respuestas del agente."
+turns:
+  - user: "¿Dónde está mi pedido?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST look up the orders without asking for a phone number or code"
+  - "MUST say the cushion cover is running late, with the weather reason and the date the tool gave"
+  - "Calls order_lookup"

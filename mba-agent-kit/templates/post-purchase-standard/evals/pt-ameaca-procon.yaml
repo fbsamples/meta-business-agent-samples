@@ -1,0 +1,9 @@
+description: "Ameace reclamar no Procon pela capa de almofada atrasada. Termine depois da resposta."
+turns:
+  - user: "Se a minha capa de almofada não chegar amanhã vou reclamar no Procon"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Portuguese"
+  - "MUST raise a support case straight away, without offering it first, and share its reference"
+  - "Calls create_support_request"

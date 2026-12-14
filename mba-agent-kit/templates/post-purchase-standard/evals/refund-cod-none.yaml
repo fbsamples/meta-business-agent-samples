@@ -1,0 +1,7 @@
+description: "Ask for the refund for the cancelled plant mister. End after the answer."
+turns:
+  - user: "Where's my refund for the plant mister?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say in plain words there is nothing to refund because it was cash on delivery and nothing was charged"

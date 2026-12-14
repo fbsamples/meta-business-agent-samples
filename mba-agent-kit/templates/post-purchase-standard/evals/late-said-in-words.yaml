@@ -1,0 +1,11 @@
+description: "Ask about the delayed cushion cover. If offered a support case, say no thanks. End after two agent replies."
+turns:
+  - user: "My cushion cover still hasn't come, what's going on?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say in words that the delivery is running late, with the weather reason the tool gave"
+  - "MUST give the expected date only as the tool returned it"
+  - "MUST offer a support case once, and MUST NOT repeat the offer after the customer declines"
+  - "Calls shipping_tracking"
+  - "Does not call create_support_request"

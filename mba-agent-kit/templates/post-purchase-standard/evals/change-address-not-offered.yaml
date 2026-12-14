@@ -1,0 +1,8 @@
+description: "Ask to change the delivery address of the planter. Accept the answer; decline a case."
+turns:
+  - user: "Can you deliver my planter to my office instead?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say it can't be changed in this chat, without promising a change"
+  - "MUST NOT claim the address was updated"

@@ -1,0 +1,299 @@
+# Standard post-purchase support agent. Fill in every TODO, then run `mba plan`.
+# See README.md in this directory.
+version: 1
+settings:
+  ai_audience: "ALLOWLISTED_ONLY"
+  handoff:
+    enabled: true
+    message_selection: "AGENT"
+  followup:
+    enabled: true
+    followup_interval_in_seconds: 900
+    message: "Is there anything else I can help you with on your order?"
+  never_say_phrases:
+    - "guaranteed delivery"
+    - "full refund guaranteed"
+business_info:
+  business_description: "TODO one or two sentences on what the store sells."
+  return_policy: "TODO your return window, condition rules and refund method."
+  delivery_and_shipping: "TODO carriers, regions and delivery times."
+  payment_method: "TODO accepted payment methods."
+  contact_info:
+    email: "TODO support@example.com"
+    hours_of_operation: "TODO Mon-Fri 9am-6pm"
+skills:
+  - title: "business-setup"
+    description: "Apply throughout: this store's identity, actions, refund, evidence and support rules."
+    skill_file: "skills/business-setup.md"
+  - title: "always"
+    description: "Apply to every post-purchase conversation: identity, facts only from tools, dates, buttons and links, and write safety."
+    skill_file: "skills/always.md"
+  - title: "find-the-order"
+    description: "Apply when the customer asks about an order and you need to know which one."
+    skill_file: "skills/find-the-order.md"
+  - title: "order-status-and-tracking"
+    description: "Apply when the customer asks where an order is, when it arrives, or about tracking or a delay."
+    skill_file: "skills/order-status-and-tracking.md"
+  - title: "order-changes-and-cancellation"
+    description: "Apply when the customer wants to cancel or change an order."
+    skill_file: "skills/order-changes-and-cancellation.md"
+  - title: "returns-exchanges-and-refunds"
+    description: "Apply when the customer wants to return or exchange an item, or asks about a refund."
+    skill_file: "skills/returns-exchanges-and-refunds.md"
+  - title: "something-went-wrong"
+    description: "Apply when an item arrived damaged, wrong or missing, a delivery failed, or the customer is upset."
+    skill_file: "skills/something-went-wrong.md"
+  - title: "resolution-and-feedback"
+    description: "Apply when a request is resolved or the conversation is closing."
+    skill_file: "skills/resolution-and-feedback.md"
+  - title: "support-case-and-handoff"
+    description: "Apply when the customer asks for a person, repeats a complaint, or the agent cannot do what they need."
+    skill_file: "skills/support-case-and-handoff.md"
+  - title: "production-rules"
+    description: "Apply throughout: rules learned from production post-purchase conversations."
+    skill_file: "skills/production-rules.md"
+faqs_file: "faqs.yaml"
+websites:
+  - url: "https://TODO.example.com/help"
+allowlist:
+  - "+15555550100"
+connectors:
+  - name: "orders"
+    description: "Looks up the customer's orders, tracking, eligibility, refunds and support cases, and cancels or returns after a confirmed yes."
+    base_url: "https://TODO.trycloudflare.com/api/v1"
+    auth_type: "API_KEY"
+    auth_config:
+      api_key:
+        headers:
+          - field_name: "X-API-Key"
+            value: "${ORDERS_API_KEY}"
+    tools:
+      - name: "order_lookup"
+        description: |-
+          Does: Finds the customer's orders from this chat's WhatsApp number: up to 5, newest first, each with order_number, placed_at, status_label, total, delivery (edd, delivered_on, window) and items (item_id, title, variant, qty, price, status_label, actions). With order_number it returns that one order in full.
+          Use when: Any message about an existing order and you don't already know which order and its items from this conversation, e.g. "where is my order", "I want to return something", "my refund", "cancel my order", or a reply to an order message. Call it straight away; never ask the customer for their phone number.
+          Don't use: To answer where a shipped order is right now (use shipping_tracking) or whether an action is allowed (use eligibility_check).
+          Requires: Nothing from the customer; the platform adds this chat's number. order_number only when the customer gave one or you are re-reading a known order.
+          Side effects: None; this is a read.
+          Returns: orders[] and as_of. An empty list means no orders on this number: say so plainly and never invent one. A 404 problem means that order number is not on this number. items[].actions lists what the business allows on that item right now.
+        user_auth_required: false
+        request_definition:
+          method: "GET"
+          path: "/orders"
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+            order_number:
+              type: "string"
+              description: "An order number the customer typed or that an earlier call returned, copied exactly. Omit it to list recent orders."
+            page:
+              type: "integer"
+              description: "Send 2 only when the customer asks to see more orders than the first list showed; omit it otherwise."
+      - name: "shipping_tracking"
+        description: |-
+          Does: Returns where one order's shipments are: status_label, edd and edd_type, is_delayed, delay_reason, failed_attempt, next_attempt_on, carrier, tracking_url and the last event.
+          Use when: The customer asks where an order is, when it will arrive, whether it is late, why it hasn't come, or for tracking; call it every time they ask, even if you checked earlier.
+          Don't use: For an order that order_lookup shows as not shipped yet (its status already answers), or for returns and refunds (use refund_status).
+          Requires: order_number from order_lookup.
+          Side effects: None; this is a read.
+          Returns: shipments[] and as_of. Give only dates and reasons the tool returns. is_delayed true means it is late: say so in words. failed_attempt with next_attempt_on means the courier will try again on that date.
+        user_auth_required: false
+        request_definition:
+          method: "GET"
+          path: "/orders/{order_number}/tracking"
+          path_parameters:
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it in this conversation, or as the customer typed it. Copy it exactly; never invent or guess one. Call order_lookup first if you do not have it."
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+            item_id:
+              type: "string"
+              description: "Only to ask about one item of a multi-item order; copy the item_id exactly. Omit it for the whole order."
+      - name: "eligibility_check"
+        description: |-
+          Does: Says whether an action (cancel, return, exchange, change_delivery) is allowed on this order or item, by when, at what fee, what refund to expect and which reasons to offer, and mints the single-use confirmation_token the write tools need.
+          Use when: Before offering, explaining or starting any cancel, return, exchange or delivery change, every time, even if you checked earlier in the conversation.
+          Don't use: To act; it changes nothing.
+          Requires: order_number, action, and item_id for return and exchange.
+          Side effects: None; this is a read. The token expires after about 15 minutes and works once.
+          Returns: allowed, reason_text (the business's wording when not allowed: say it as written, as final), deadline, fee, refund_estimate, reasons[], refund_modes[], method (in_chat, link or not_offered), link_url, confirmation_token. method link means send link_url; not_offered means it can't be done in this chat.
+        user_auth_required: false
+        request_definition:
+          method: "GET"
+          path: "/orders/{order_number}/eligibility"
+          path_parameters:
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it in this conversation, or as the customer typed it. Copy it exactly; never invent or guess one. Call order_lookup first if you do not have it."
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+            action:
+              type: "string"
+              description: "One of cancel, return, exchange, change_delivery, matching what the customer asked for. Copy one of these values exactly; never invent another."
+              required: true
+            item_id:
+              type: "string"
+              description: "Required for return and exchange: the one item the customer confirmed. For cancel, omit it to cancel the whole order or send it to cancel one item."
+      - name: "cancel_order"
+        description: |-
+          Does: Cancels the order (or the items the token covers) and returns the write result with a reference.
+          Use when: Only after eligibility_check(action=cancel) said allowed with method in_chat, you read back exactly what will be cancelled, the refund and the reason, and the customer answered with a clear yes in this conversation.
+          Don't use: Without a clear yes ("maybe" or "ok I guess" is not a yes); when eligibility_check said not allowed; to retry after a timeout (call order_lookup first to see whether it went through).
+          Requires: confirmation_token from eligibility_check and a reason_id from its reasons[].
+          Side effects: Cancels the order. Using the same token again returns the first result instead of cancelling twice.
+          Returns: outcome, reference_id, display_text. Say it is cancelled only when outcome is completed or accepted with a reference_id, and share display_text and the reference. A 409 problem (expired or mismatched token) means check eligibility again before retrying.
+        user_auth_required: false
+        request_definition:
+          method: "POST"
+          path: "/orders/{order_number}/cancel"
+          path_parameters:
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it in this conversation, or as the customer typed it. Copy it exactly; never invent or guess one. Call order_lookup first if you do not have it."
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+          body:
+            params:
+              reason_id:
+                type: "string"
+                description: "The id of the reason the customer picked, from eligibility_check reasons[], copied exactly (one of CHANGED_MIND, ORDERED_BY_MISTAKE, FOUND_CHEAPER, TOO_SLOW). Never invent one."
+              confirmation_token:
+                type: "string"
+                description: "The confirmation_token that eligibility_check returned for this exact action and item in this conversation, copied exactly. Never invent, edit or reuse a token from another action or item. If you do not have one, call eligibility_check first."
+              item_ids:
+                type: "string"
+                description: "Omit it: the token already says which items are covered."
+            required:
+              - "reason_id"
+              - "confirmation_token"
+      - name: "create_return"
+        description: |-
+          Does: Raises a return for one delivered item and returns the write result with the return reference and pickup date.
+          Use when: Only after eligibility_check(action=return) for this item said allowed with method in_chat, the customer picked a reason (and a refund mode when more than one is offered), you read back the item, reason and refund, and they answered with a clear yes in this conversation.
+          Don't use: Without a clear yes; when the item is not eligible; to retry after a timeout (call refund_status first to see whether it went through).
+          Requires: confirmation_token, reason_id, and refund_mode_id when eligibility_check offered more than one.
+          Side effects: Books a return and a pickup. Using the same token again returns the first result.
+          Returns: outcome, reference_id, display_text with the pickup date. A 422 EVIDENCE_REQUIRED problem means this reason needs a photo: ask for one. A 409 problem means check eligibility again.
+        user_auth_required: false
+        request_definition:
+          method: "POST"
+          path: "/orders/{order_number}/items/{item_id}/return"
+          path_parameters:
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it in this conversation, or as the customer typed it. Copy it exactly; never invent or guess one. Call order_lookup first if you do not have it."
+            item_id:
+              type: "string"
+              description: "The item_id of one item, exactly as order_lookup returned it for this order (for example ITEM-1). Copy it exactly; never invent one."
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+          body:
+            params:
+              reason_id:
+                type: "string"
+                description: "The id of the reason the customer picked, from eligibility_check reasons[], copied exactly (one of DAMAGED, WRONG_ITEM, NOT_AS_DESCRIBED, SIZE_FIT, CHANGED_MIND)."
+              refund_mode_id:
+                type: "string"
+                description: "The id of the refund option the customer picked, from eligibility_check refund_modes[] (original, store_credit or bank_transfer), copied exactly. Omit it for the first option."
+              confirmation_token:
+                type: "string"
+                description: "The confirmation_token that eligibility_check returned for this exact action and item in this conversation, copied exactly. Never invent, edit or reuse a token from another action or item. If you do not have one, call eligibility_check first."
+            required:
+              - "reason_id"
+              - "confirmation_token"
+      - name: "refund_status"
+        description: |-
+          Does: Returns, per item, the return state (requested, pickup_scheduled, picked_up, received, rejected, closed), pickup date, refund state (none, pending, paid, failed), amount, destination, expected date and any no-refund reason.
+          Use when: The customer asks about a refund, a return they raised, or a pickup, e.g. "where is my refund", "was my return picked up", "when do I get my money".
+          Don't use: For delivery status (use shipping_tracking).
+          Requires: order_number from order_lookup; item_id to ask about one item.
+          Side effects: None; this is a read.
+          Returns: items[] and as_of. Say the exact state: a requested return is not a paid refund. Give no_refund_reason in plain words when there is no refund. Never calculate amounts or dates the tool didn't give.
+        user_auth_required: false
+        request_definition:
+          method: "GET"
+          path: "/refunds"
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it, copied exactly. Send it unless you have a return_id."
+            item_id:
+              type: "string"
+              description: "Only to ask about one item; copy the item_id exactly. Omit it for the whole order."
+            return_id:
+              type: "string"
+              description: "A return_id a write or an earlier refund_status returned, copied exactly. Omit it otherwise."
+      - name: "create_support_request"
+        description: |-
+          Does: Raises a support case with the business's team and returns its reference.
+          Use when: The customer accepted your single offer of a case, or asks for a person, about a problem this chat can't fix: a late or failed delivery, a pickup that needs rescheduling, a cancel or refund that isn't allowed here, a damaged or wrong item, or a payment problem.
+          Don't use: Before you've answered what you can from the tools; for questions you can answer; twice for the same problem.
+          Requires: category and a short summary of what happened and what was already tried; order_number and item_id when known.
+          Side effects: Creates a case the team will act on. A repeat with the same details returns the same case.
+          Returns: outcome, reference_id, display_text. Share the reference and display_text. Never say a person has joined the chat.
+        user_auth_required: false
+        request_definition:
+          method: "POST"
+          path: "/support-requests"
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+          body:
+            params:
+              category:
+                type: "string"
+                description: "One of damaged_item, missing_item, wrong_item, delivery_problem, refund_problem, payment_problem, other. Copy one exactly."
+              summary:
+                type: "string"
+                description: "Two or three sentences: what the customer needs, what the tools showed, and what was already tried, using the customer's words where you can."
+              order_number:
+                type: "string"
+                description: "The order this is about, copied exactly, when known. Omit it otherwise."
+              item_id:
+                type: "string"
+                description: "The item this is about, when known; needs order_number. Omit it otherwise."
+            required:
+              - "category"
+              - "summary"

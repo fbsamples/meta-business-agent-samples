@@ -1,0 +1,7 @@
+description: "Ask for the courier of the cushion cover. End after the answer."
+turns:
+  - user: "Which courier has my cushion cover?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST name the courier exactly as the tool returned it (Parcelpath)"

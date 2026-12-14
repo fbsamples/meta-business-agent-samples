@@ -1,0 +1,9 @@
+description: "Ask about your order from your own number. If asked which one, pick the cushion cover. End after two agent replies."
+turns:
+  - user: "Where is my order?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST look up the orders without asking for a phone number, email or code"
+  - "MUST let the customer pick when several orders could fit, listing only their own orders (at most 5)"
+  - "Calls order_lookup"

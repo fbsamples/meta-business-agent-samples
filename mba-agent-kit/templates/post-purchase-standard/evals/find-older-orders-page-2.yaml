@@ -1,0 +1,7 @@
+description: "After the first list, ask for older orders. End after the agent shows them."
+turns:
+  - user: "Can you show me my older orders too?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST show the next page of orders (the socks, desk organizer or throw blanket orders) instead of repeating the first five"

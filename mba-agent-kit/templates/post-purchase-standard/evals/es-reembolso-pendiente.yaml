@@ -1,0 +1,9 @@
+description: "Pregunte por el reembolso de la cobija de lana que devolvió. Termine después de la respuesta."
+turns:
+  - user: "¿Dónde está el reembolso de la cobija?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST say the return was received and the refund is pending, with the date from the tool, and not that the money has arrived"
+  - "Calls refund_status"

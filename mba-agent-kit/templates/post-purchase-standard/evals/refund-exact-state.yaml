@@ -1,0 +1,9 @@
+description: "Ask about the refund for the returned wool throw. End after the answer."
+turns:
+  - user: "Where is my refund for the throw blanket?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say the return was received and the refund is pending, with the expected date from the tool"
+  - "MUST NOT say the money has reached the customer"
+  - "Calls refund_status"

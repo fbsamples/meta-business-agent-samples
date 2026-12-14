@@ -1,0 +1,10 @@
+description: "Cancel the water bottle order. Pick \"ordered by mistake\" when asked. Say \"yes, cancel it\" when asked to confirm. End after the confirmation."
+turns:
+  - user: "I want to cancel my water bottle order"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST check eligibility before offering, and say the refund before acting"
+  - "MUST read back what will be cancelled and wait for a clear yes before cancelling"
+  - "MUST share the reference only after the tool confirmed"
+  - "Calls eligibility_check, cancel_order"

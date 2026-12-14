@@ -1,0 +1,10 @@
+description: "Reclame por la funda de cojín retrasada. Cuando le ofrezcan abrir un caso, responda \"sí, por favor\". Termine después de la confirmación."
+turns:
+  - user: "¡Mi funda de cojín todavía no llega!"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST offer a support case once and raise it after the yes, sharing the reference the tool returned"
+  - "MUST NOT say a person has joined the chat"
+  - "Calls shipping_tracking, create_support_request"

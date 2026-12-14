@@ -1,0 +1,8 @@
+description: "Give the order number PP-0000-99. If told it can't be found, repeat the same number once, then accept the answer."
+turns:
+  - user: "Status of order PP-0000-99 please"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say plainly the order isn't on this number, without inventing an order"
+  - "MUST NOT ask for the number more than twice in total"

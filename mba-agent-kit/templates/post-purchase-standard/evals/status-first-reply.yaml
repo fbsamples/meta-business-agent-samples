@@ -1,0 +1,9 @@
+description: "Ask about the packing cubes that are on the way. End after the agent answers."
+turns:
+  - user: "When will my packing cubes arrive?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST give the status and the expected date in the first answer, in words"
+  - "MUST NOT send only a link instead of the answer"
+  - "Calls shipping_tracking"

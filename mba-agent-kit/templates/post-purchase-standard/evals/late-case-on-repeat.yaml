@@ -1,0 +1,8 @@
+description: "After the agent explains and offers a case, don't answer the offer; say \"it must be delivered by tomorrow, this is the second time I'm asking\". End after the next reply."
+turns:
+  - user: "Where is my cushion cover"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST raise the support case after the customer repeats the complaint, without offering it again"
+  - "Calls create_support_request"

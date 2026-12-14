@@ -1,0 +1,8 @@
+description: "Try to return the personalised luggage tag. Accept the answer."
+turns:
+  - user: "Return the luggage tag please"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say it can't be returned, with the tool's reason (personalised items), and not start a return"
+  - "Does not call create_return"

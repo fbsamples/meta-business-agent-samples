@@ -57,6 +57,7 @@ Or work through it yourself:
 
 ```bash
 mba init --template post-purchase   # start from a working template
+mba init --template post-purchase-standard   # or the fuller post-purchase agent
 mba plan                            # see what would change
 mba apply --plan-id <id> --yes      # apply only after explicit review and confirmation
 mba eval                            # test before going live
@@ -80,6 +81,7 @@ mba enable --yes                    # go live (allowlisted numbers only)
 ```
 mba/                       # the CLI (doctor, init, pull, plan, apply, eval, enable, …)
 templates/post-purchase/   # working template: skills, FAQs, connector contract, mock backend, evals
+templates/post-purchase-standard/   # seven-tool post-purchase agent: confirm-before-write, production rules, 40+ evals (EN/ES/PT), Node mock
 schema/agent.schema.json   # what agent.yaml accepts (mba schema)
 openapi/                   # API specs, X-API-Version 2.0.0
 agent-guidance/            # AI assistant skills (tool-agnostic; works with any coding agent)

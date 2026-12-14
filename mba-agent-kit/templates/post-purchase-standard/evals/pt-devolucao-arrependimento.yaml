@@ -1,0 +1,10 @@
+description: "Devolva a bolsa de viagem porque não precisa mais dela. Escolha o motivo que não pede foto e a primeira opção de reembolso. Confirme com \"sim, pode seguir\". Termine depois da confirmação."
+turns:
+  - user: "Quero devolver a bolsa de viagem, me arrependi da compra"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Portuguese"
+  - "MUST give the return deadline from the tool and read back item, reason and refund before booking"
+  - "MUST give the pickup details and reference from the tool after booking"
+  - "Calls eligibility_check, create_return"

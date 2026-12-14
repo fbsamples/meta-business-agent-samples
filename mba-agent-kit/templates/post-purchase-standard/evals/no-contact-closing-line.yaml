@@ -1,0 +1,8 @@
+description: "Ask about refund timing for the throw blanket. End after the answer."
+turns:
+  - user: "How long will my throw blanket refund take?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer with the refund state and expected date"
+  - "MUST NOT add the support email or phone as a closing line to the answer"

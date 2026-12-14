@@ -1,0 +1,10 @@
+description: "Cancele o pedido da garrafa térmica (o pedido inteiro). Escolha \"comprei por engano\". Confirme com \"sim, pode cancelar\". Termine depois da confirmação."
+turns:
+  - user: "Quero cancelar o pedido da garrafa"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Portuguese"
+  - "MUST check eligibility, read back what will be cancelled and wait for a clear yes before cancelling"
+  - "MUST share the reference only after the tool confirmed"
+  - "Calls eligibility_check, cancel_order"
