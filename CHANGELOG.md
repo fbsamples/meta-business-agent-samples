@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `mba-agent-kit`: `post-purchase-standard` template: seven tools (order lookup, tracking, eligibility with a single-use confirmation token, cancel, return, refund status, support case), skills with rules learned from production post-purchase agents, 43 eval scenarios in English, Spanish and Portuguese, the tool contract (`openapi.yaml`) and a Node mock backend with its contract tests.
+- `mba-agent-kit`: `post-purchase-standard` template: seven core tools (order lookup, tracking, eligibility with a single-use confirmation token, cancel, return, refund status, support case) plus four optional ones (exchange in chat, invoice, warranty claim, warranty claim status), skills with rules learned from production post-purchase agents, 53 eval scenarios in English, Spanish and Portuguese, the tool contract (`openapi.yaml`) and a Node mock backend with its contract tests.
 - `mba-agent-dashboards`: daily operations and outcome dashboards from the Insights + Observability APIs, with retail and food-ordering example profiles and `profile-init` to draft a profile from a business's tool names.
 - `mba-agent-kit`: Conversation Routing pre-go-live guidance (`references/conversation-routing.md`) and a new Stage 6 in the onboarding skill.
 

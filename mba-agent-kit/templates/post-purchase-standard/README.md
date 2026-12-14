@@ -1,18 +1,19 @@
 # Standard post-purchase support template
 
 A tested starting point for a WhatsApp agent that helps customers after they buy: where is my
-order, change or cancel, return / exchange / refund, something went wrong, and a support case.
-It goes further than the basic `post-purchase` template: seven tools with a confirm-before-write
-flow, rules learned from production conversations, and 40+ eval scenarios in English, Spanish and
+order, change or cancel, return / exchange / refund, invoice, warranty, something went wrong, and a
+support case. It goes further than the basic `post-purchase` template: seven core tools plus four
+optional ones (exchange in chat, invoice, warranty claim and status), a confirm-before-write flow,
+rules learned from production conversations, and 50+ eval scenarios in English, Spanish and
 Portuguese. Verify every API contract in the reference before deploying.
 
 ## What you get
 
 | File | Purpose |
 |---|---|
-| `agent.yaml` | Settings, business info, ten skills, FAQs, help-center crawl, allowlist, and the `orders` connector with seven tools |
+| `agent.yaml` | Settings, business info, ten skills, FAQs, help-center crawl, allowlist, and the `orders` connector with eleven tools (remove the optional ones your API doesn't support) |
 | `skills/*.md` | The skill bodies. Put your business's rules in `skills/business-setup.md`; leave the others as they are |
-| `openapi.yaml` | The tool contract: requests, responses and errors for all seven tools |
+| `openapi.yaml` | The tool contract: requests, responses and errors for all eleven tools |
 | `evals/*.yaml` | Scenarios written against the mock's synthetic orders |
 | `faqs.yaml` | Starter FAQs to replace with your real answers |
 | `mock-backend/` | The contract implemented with synthetic orders, for development before your own API is ready (Node 18+) |
@@ -23,11 +24,15 @@ Portuguese. Verify every API contract in the reference before deploying.
 |---|---|
 | `order_lookup` | The customer's recent orders, or one order by number, with items, status and the actions allowed |
 | `shipping_tracking` | Shipments for an order: status, expected date, delay reason, tracking link |
-| `eligibility_check` | Whether an action (cancel, return, exchange, change delivery) is allowed, the fee and refund, and a single-use confirmation token |
+| `eligibility_check` | Whether an action (cancel, return, exchange, change delivery, warranty) is allowed, the fee and refund, exchange options or warranty issue types, and a single-use confirmation token |
 | `cancel_order` | Cancels, with the confirmation token |
 | `create_return` | Starts a return, with the confirmation token |
 | `refund_status` | Refunds for an order or return: amount, method, status, date |
 | `create_support_request` | Opens a support case with a summary and category |
+| `create_exchange` (optional) | Exchanges an item for another size or colour, with the confirmation token; an option that costs more ends in a payment link |
+| `get_invoice` (optional) | The order's invoice link, or why there isn't one yet |
+| `create_warranty_claim` (optional) | Files a warranty claim, with the confirmation token |
+| `warranty_claim_status` (optional) | Warranty claims and their status, with the reason on a rejection |
 
 Safety rules built into the tools and skills:
 
@@ -59,8 +64,9 @@ customer in `skills/business-setup.md` that it isn't offered in chat.
    ```
 2. Expose it with a Cloudflare quick tunnel: `cloudflared tunnel --url http://localhost:8080`.
 3. Set the connector's `base_url` in `agent.yaml` to the tunnel URL plus `/api/v1`.
-4. Every caller gets the same eight synthetic order stories on first contact (a delayed delivery,
-   a cancellable order, a returnable bag, a refund in progress, and more). `POST /api/v1/orders/reset`
+4. Every caller gets the same twelve synthetic order stories on first contact (a delayed delivery,
+   a cancellable order, a returnable bag, a refund in progress, a shirt to exchange, appliances
+   under warranty, and more). `POST /api/v1/orders/reset`
    re-seeds them.
 
 Agent test runs have no customer phone. For those runs only, start the mock with

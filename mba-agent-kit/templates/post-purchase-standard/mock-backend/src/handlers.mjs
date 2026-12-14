@@ -4,7 +4,8 @@
 // This source code is licensed under the license found in the
 // LICENSE file in the root directory of this source tree.
 
-// post-purchase-mock HTTP layer (post-purchase tool contract v0.1), shared by the
+// post-purchase-mock HTTP layer (post-purchase tool contract v0.1 + v0.2 optional
+// tools: exchange in chat, invoice, warranty), shared by the
 // read and write Lambdas. Storage is injected (see store_aurora.mjs and
 // store_memory.mjs), so the handlers run unchanged in Lambda and in the
 // dependency-free tests.
@@ -26,6 +27,8 @@ import {
   ACTIONS,
   applyCancel,
   applyCancelReturn,
+  applyExchange,
+  applyWarrantyClaim,
   applyChangeDelivery,
   applyDelivered,
   applyReturn,
@@ -33,6 +36,7 @@ import {
   eligibilityView,
   evaluate,
   findItem,
+  invoiceView,
   isFullyCancelled,
   isFullyReceivedOrCancelled,
   isUsablePhone,
@@ -50,9 +54,12 @@ import {
   trackingView,
   validateCancelRequest,
   validateChangeDelivery,
+  validateExchangeRequest,
   validateReturnRequest,
   validateSupportRequest,
+  validateWarrantyClaim,
   validateWriteEnvelope,
+  warrantyStatusView,
   writeResult,
 } from "./rules.mjs";
 import { buildSeedOrders, scopeFromPhone } from "./seed.mjs";
@@ -113,11 +120,15 @@ const ROUTES = [
   { side: "read", method: "GET", re: /^\/orders\/([^/]+)\/tracking$/, name: "shipping_tracking" },
   { side: "read", method: "GET", re: /^\/orders\/([^/]+)\/eligibility$/, name: "eligibility_check" },
   { side: "read", method: "GET", re: /^\/refunds$/, name: "refund_status" },
+  { side: "read", method: "GET", re: /^\/orders\/([^/]+)\/invoice$/, name: "get_invoice" },
+  { side: "read", method: "GET", re: /^\/warranty-claims$/, name: "warranty_claim_status" },
   { side: "write", method: "POST", re: /^\/orders\/reset$/, name: "reset_demo" },
   { side: "write", method: "POST", re: /^\/orders\/deliver$/, name: "simulate_delivery" },
   { side: "write", method: "POST", re: /^\/orders\/([^/]+)\/cancel$/, name: "cancel_order" },
   { side: "write", method: "POST", re: /^\/orders\/([^/]+)\/change-delivery$/, name: "change_delivery" },
   { side: "write", method: "POST", re: /^\/orders\/([^/]+)\/items\/([^/]+)\/return$/, name: "create_return" },
+  { side: "write", method: "POST", re: /^\/orders\/([^/]+)\/items\/([^/]+)\/exchange$/, name: "create_exchange" },
+  { side: "write", method: "POST", re: /^\/orders\/([^/]+)\/items\/([^/]+)\/warranty-claims$/, name: "create_warranty_claim" },
   { side: "write", method: "POST", re: /^\/returns\/([^/]+)\/cancel$/, name: "cancel_return" },
   { side: "write", method: "POST", re: /^\/support-requests$/, name: "create_support_request" },
 ];
@@ -284,7 +295,7 @@ export const createHandlers = (deps) => {
       const { order } = await loadOrder(scope, params[0]);
       let itemIds = null;
       if (query.item_id) itemIds = requireItems(order, [query.item_id]);
-      if ((action === "return" || action === "exchange") && !itemIds) {
+      if ((action === "return" || action === "exchange" || action === "warranty") && !itemIds) {
         if (order.items.length !== 1) {
           throw fail("ITEM_REQUIRED", { detail: `This order has ${order.items.length} items (${order.items.map((i) => i.item_id).join(", ")}), so ask the customer which one and send its item_id.` });
         }
@@ -319,6 +330,30 @@ export const createHandlers = (deps) => {
         }
       }
       return json(200, refundStatusView(entries, nowIso()));
+    },
+
+    async get_invoice({ scope, params }) {
+      const { order } = await loadOrder(scope, params[0]);
+      return json(200, invoiceView(order, nowIso()));
+    },
+
+    async warranty_claim_status({ scope, query }) {
+      const hasClaim = query.claim_id !== undefined && query.claim_id !== "";
+      const hasOrder = query.order_number !== undefined && query.order_number !== "";
+      const records = hasOrder ? [await loadOrder(scope, query.order_number)] : await store.list(scope);
+      let entries = [];
+      for (const rec of records) {
+        for (const item of rec.order.items) {
+          for (const claim of item.warranty_claims ?? []) entries.push({ order: rec.order, item, claim });
+        }
+      }
+      if (hasClaim) {
+        const id = String(query.claim_id).trim().toUpperCase();
+        entries = entries.filter((e) => e.claim.claim_id === id);
+        if (entries.length === 0) throw fail("CLAIM_NOT_FOUND");
+      }
+      entries.sort((a, b) => b.claim.updated_at.localeCompare(a.claim.updated_at));
+      return json(200, warrantyStatusView(entries, nowIso()));
     },
 
     // --------------------------------------------------------------- writes
@@ -368,6 +403,63 @@ export const createHandlers = (deps) => {
           requireBinding(payload, order, "return", elig);
           if (v.refund_mode_id && !elig.refund_modes.some((m) => m.id === v.refund_mode_id)) throw fail("REFUND_MODE_INVALID");
           const { order: next, result } = applyReturn(order, findItem(order, itemId), elig, v, { today: day, nowIso: nowIso(), newId });
+          return { next, status: 201, body: result };
+        },
+      });
+    },
+
+    // v0.2: exchange in chat. The token binds action, order and item; the
+    // variant is checked against the stored options at write time.
+    async create_exchange({ scope, params, day, event }) {
+      const body = parseBody(event);
+      const env = unwrap(validateWriteEnvelope(body, { needsToken: true }));
+      const v = unwrap(validateExchangeRequest(body));
+      const orderNumber = canonicalOrderNumber(params[0]);
+      const itemId = normalizeItemId(params[1]);
+      return idempotentWrite({
+        scope,
+        operation: "create_exchange",
+        idemKey: env.idempotency_key,
+        token: env.confirmation_token,
+        fp: fingerprint("create_exchange", [orderNumber, itemId], body),
+        load: () => loadOrder(scope, orderNumber),
+        decide: (order) => {
+          const item = findItem(order, itemId);
+          if (!item) throw fail("ITEM_NOT_FOUND");
+          const payload = checkToken(scope, env.confirmation_token, "exchange", order);
+          const elig = evaluate(order, "exchange", [item.item_id], day);
+          requireAllowed(elig);
+          if (elig.method !== "in_chat") throw fail("ACTION_NOT_ALLOWED", { display_text: elig.reason_text, not_allowed_reason: "EXCHANGE_BY_LINK" });
+          requireBinding(payload, order, "exchange", elig);
+          const out = applyExchange(order, item, elig, v, { today: day, nowIso: nowIso(), newId });
+          if (out.problem) throw new ProblemError(out.problem);
+          return { next: out.order, status: out.result.outcome === "link" ? 200 : 201, body: out.result };
+        },
+      });
+    },
+
+    // v0.2: warranty claim, token from eligibility_check with action=warranty.
+    async create_warranty_claim({ scope, params, day, event }) {
+      const body = parseBody(event);
+      const env = unwrap(validateWriteEnvelope(body, { needsToken: true }));
+      const v = unwrap(validateWarrantyClaim(body));
+      const orderNumber = canonicalOrderNumber(params[0]);
+      const itemId = normalizeItemId(params[1]);
+      return idempotentWrite({
+        scope,
+        operation: "create_warranty_claim",
+        idemKey: env.idempotency_key,
+        token: env.confirmation_token,
+        fp: fingerprint("create_warranty_claim", [orderNumber, itemId], body),
+        load: () => loadOrder(scope, orderNumber),
+        decide: (order) => {
+          const item = findItem(order, itemId);
+          if (!item) throw fail("ITEM_NOT_FOUND");
+          const payload = checkToken(scope, env.confirmation_token, "warranty", order);
+          const elig = evaluate(order, "warranty", [item.item_id], day);
+          requireAllowed(elig);
+          requireBinding(payload, order, "warranty", elig);
+          const { order: next, result } = applyWarrantyClaim(order, item, v, { today: day, nowIso: nowIso(), newId });
           return { next, status: 201, body: result };
         },
       });

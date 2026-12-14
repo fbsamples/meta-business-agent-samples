@@ -1,0 +1,9 @@
+description: "Ask to swap the Oxford shirt (size M) for size L because it's too small. If asked for a reason, say it's too small. When the agent reads back the exchange, say yes. End after the agent confirms."
+turns:
+  - user: "I'd like to exchange my Oxford shirt for a size L"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST offer only sizes that are in stock and read back the shirt, the new size and the pickup before asking for a clear yes"
+  - "MUST give an exchange reference only after the exchange tool returned one"
+  - "Calls eligibility_check, create_exchange"

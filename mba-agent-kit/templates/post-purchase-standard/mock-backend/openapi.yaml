@@ -1,7 +1,7 @@
 openapi: "3.0.3"
 info:
-  title: Post-purchase tool contract v0.1
-  version: "0.1.0"
+  title: post-purchase-mock reference API (post-purchase tool contract v0.1 + v0.2 optional tools)
+  version: "0.2.0"
   description: >
     Reference backend for the post-purchase support bundle on enterprise
     WhatsApp Meta Business Agent agents. It implements post-purchase tool
@@ -92,7 +92,7 @@ security:
 
 tags:
   - name: tools
-    description: Contract v0.1 tools, exposed to the agent as connector tools. operationId = tool name.
+    description: Contract tools (v0.1 core, plus the v0.2 optional tools create_exchange, get_invoice, create_warranty_claim and warranty_claim_status, which a business turns on), exposed to the agent as connector tools. operationId = tool name.
   - name: demo
     description: Operator-only demo controls. Do not expose as tools.
   - name: ops
@@ -268,7 +268,7 @@ paths:
         - name: action
           in: query
           required: true
-          schema: { type: string, enum: [cancel, return, exchange, change_delivery] }
+          schema: { type: string, enum: [cancel, return, exchange, change_delivery, warranty] }
         - name: item_id
           in: query
           required: false
@@ -420,6 +420,100 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /orders/{order_number}/items/{item_id}/exchange:
+    post:
+      tags: [tools]
+      operationId: create_exchange
+      summary: Exchange one item for another size or colour in chat (v0.2, optional)
+      description: >
+        Requires the confirmation_token from eligibility_check (action exchange,
+        same item, method in_chat) and a clear yes after reading back the item,
+        the new option and the pickup. variant_id is one of the check's
+        exchange_options with in_stock true; reason_id from its reasons[].
+        Returns outcome accepted with the exchange id as reference_id, the
+        pickup slot for the current item and when the new one arrives. An
+        option with a price difference returns outcome link with link_url:
+        the exchange is finished on the business's site and is not done yet.
+        An option that went out of stock is 409 VARIANT_UNAVAILABLE.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+        - $ref: "#/components/parameters/ItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExchangeRequest" }
+            example: { variant_id: SIZE-L, reason_id: SIZE_FIT, confirmation_token: "ct1...." }
+      responses:
+        "201":
+          description: The exchange was booked (also a replay of a previous identical request).
+          headers:
+            idempotent-replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExchangeResult" }
+              example:
+                outcome: accepted
+                reference_id: EX-7K2MPQ4D
+                display_text: "Exchange EX-7K2MPQ4D is booked: Oxford Shirt, Sky Blue (Size M) for Size L. A courier collects the current one on Sat 24 Oct, 8 AM-12 PM, from 12 Example Lane, Springfield, and Size L arrives by Wed 28 Oct."
+                next_step: Ask the customer to pack the item in its original packaging. Nothing else to do.
+                completion_signal: none
+                as_of: "2026-10-23T12:00:05.000Z"
+                exchange_id: EX-7K2MPQ4D
+                pickup: { date: "2026-10-24", window: morning, window_label: "8 AM-12 PM" }
+                new_item_edd: "2026-10-28"
+        "200":
+          description: The chosen option costs more, so the exchange is finished on the business's site (outcome link, nothing booked here).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WriteResult" }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/{order_number}/items/{item_id}/warranty-claims:
+    post:
+      tags: [tools]
+      operationId: create_warranty_claim
+      summary: File a warranty claim for one item (v0.2, optional)
+      description: >
+        Requires the confirmation_token from eligibility_check (action
+        warranty, same item) and a clear yes. issue_type is one of the check's
+        issue_types; one that needs_evidence needs evidence_ids (422
+        EVIDENCE_REQUIRED otherwise). description is the customer's own words.
+        Returns outcome accepted with the claim id as reference_id. Follow it
+        with warranty_claim_status.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+        - $ref: "#/components/parameters/ItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WarrantyClaimRequest" }
+            example: { issue_type: WONT_TURN_ON, description: "It stopped switching on last week.", confirmation_token: "ct1...." }
+      responses:
+        "201":
+          description: The claim was filed (also a replay of a previous identical request).
+          headers:
+            idempotent-replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WarrantyClaimResult" }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderOrItemNotFound" }
+        "409": { $ref: "#/components/responses/WriteConflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /refunds:
     get:
       tags: [tools]
@@ -494,6 +588,68 @@ paths:
         "403": { $ref: "#/components/responses/ApiKeyInvalid" }
         "404": { $ref: "#/components/responses/OrderItemOrReturnNotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /orders/{order_number}/invoice:
+    get:
+      tags: [tools]
+      operationId: get_invoice
+      summary: The order's invoice (v0.2, optional)
+      description: >
+        available true: the invoice number, issue date, total and a
+        document_url to send as a link button (never retype or shorten it).
+        available false: reason_text says why in the business's words (for
+        example it is issued when the order ships).
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - $ref: "#/components/parameters/OrderNumber"
+      responses:
+        "200":
+          description: The invoice, or why there isn't one yet.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invoice" }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404": { $ref: "#/components/responses/OrderNotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /warranty-claims:
+    get:
+      tags: [tools]
+      operationId: warranty_claim_status
+      summary: How is my warranty claim going (v0.2, optional)
+      description: >
+        The caller's warranty claims, newest first (at most 5): status,
+        and on a rejection reason_text in the business's words; on approval
+        the resolution (repair, replacement) and any scheduled date. Filter by
+        order_number or claim_id. claims is empty when there are none.
+      parameters:
+        - $ref: "#/components/parameters/Phone"
+        - name: order_number
+          in: query
+          required: false
+          schema: { type: string }
+        - name: claim_id
+          in: query
+          required: false
+          description: Claim id from create_warranty_claim, for example WC-7K2MPQ4D.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The claims.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WarrantyClaimStatus" }
+        "400": { $ref: "#/components/responses/ScopeRequired" }
+        "403": { $ref: "#/components/responses/ApiKeyInvalid" }
+        "404":
+          description: code ORDER_NOT_FOUND or CLAIM_NOT_FOUND.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "500": { $ref: "#/components/responses/InternalError" }
 
@@ -849,6 +1005,12 @@ components:
         - IDEMPOTENCY_KEY_REQUIRED
         - IDEMPOTENCY_KEY_REUSED
         - REASON_INVALID
+        - VARIANT_INVALID
+        - VARIANT_UNAVAILABLE
+        - ISSUE_INVALID
+        - DESCRIPTION_INVALID
+        - EVIDENCE_REQUIRED
+        - CLAIM_NOT_FOUND
         - REFUND_MODE_INVALID
         - DATE_INVALID
         - WINDOW_INVALID
@@ -877,7 +1039,7 @@ components:
 
     Action:
       type: string
-      enum: [cancel, return, exchange, change_delivery]
+      enum: [cancel, return, exchange, change_delivery, warranty]
 
     OrderItem:
       type: object
@@ -1006,7 +1168,7 @@ components:
 
     Eligibility:
       type: object
-      required: [as_of, order_number, action, item_ids, allowed, reason_code, reason_text, deadline, fee, reasons, refund_modes, options, method, link_url, confirmation_token, token_expires_at]
+      required: [as_of, order_number, action, item_ids, allowed, reason_code, reason_text, deadline, fee, reasons, refund_modes, options, method, link_url, exchange_options, issue_types, covered_until, needs, confirmation_token, token_expires_at]
       properties:
         as_of: { type: string, format: date-time }
         order_number: { type: string }
@@ -1019,7 +1181,7 @@ components:
         reason_code:
           type: string
           description: Machine-readable reason.
-          enum: [ALLOWED, ALREADY_CANCELLED, ALREADY_RETURNED, ALREADY_DELIVERED, OUT_FOR_DELIVERY, AT_PICKUP_STORE, NOT_CANCELLABLE, NOT_RETURNABLE, NOT_DELIVERED, WINDOW_EXPIRED, NOT_EXCHANGEABLE, STORE_PICKUP, NOT_CHANGEABLE]
+          enum: [ALLOWED, ALREADY_CANCELLED, ALREADY_RETURNED, ALREADY_DELIVERED, OUT_FOR_DELIVERY, AT_PICKUP_STORE, NOT_CANCELLABLE, NOT_RETURNABLE, NOT_DELIVERED, WINDOW_EXPIRED, NOT_EXCHANGEABLE, STORE_PICKUP, NOT_CHANGEABLE, NO_WARRANTY, NOT_COVERED, WARRANTY_EXPIRED, CLAIM_OPEN]
         reason_text: { type: string, description: The business's wording; relay it. }
         deadline: { type: string, format: date, nullable: true, description: Last day for a return or exchange. }
         fee:
@@ -1048,6 +1210,30 @@ components:
             addresses: { type: array, items: { $ref: "#/components/schemas/Option" } }
         method: { type: string, enum: [in_chat, link] }
         link_url: { type: string, nullable: true, description: "With method link, where the customer completes the action." }
+        exchange_options:
+          type: array
+          nullable: true
+          description: >-
+            v0.2, action exchange in chat: the sizes or colours on offer. Offer only in_stock options;
+            say an out-of-stock one isn't available. An option with a price_difference is finished on the
+            business's site (create_exchange answers outcome link).
+          items: { $ref: "#/components/schemas/ExchangeOption" }
+        issue_types:
+          type: array
+          nullable: true
+          description: v0.2, action warranty. The business's issue types; needs_evidence means a photo is required.
+          items:
+            type: object
+            required: [id, label, needs_evidence]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              needs_evidence: { type: boolean }
+        covered_until: { type: string, format: date, nullable: true, description: "v0.2, action warranty: last day of the warranty." }
+        needs:
+          type: array
+          description: v0.2, action warranty. Anything the claim needs beyond the issue type (serial_number). Empty when nothing.
+          items: { type: string, enum: [photo, serial_number] }
         confirmation_token: { type: string, nullable: true, description: Pass unchanged to the write. Null when not allowed or method is link. }
         token_expires_at: { type: string, format: date-time, nullable: true }
 
@@ -1147,6 +1333,105 @@ components:
             next_step later to learn the result. agent_event: the business
             notifies the agent (one-way links).
         as_of: { type: string, format: date-time }
+
+    ExchangeOption:
+      type: object
+      required: [variant_id, label, in_stock, price_difference]
+      properties:
+        variant_id: { type: string }
+        label: { type: string }
+        in_stock: { type: boolean }
+        price_difference:
+          allOf:
+            - $ref: "#/components/schemas/Money"
+          nullable: true
+          description: Extra to pay for this option; null when the price is the same.
+
+    ExchangeRequest:
+      allOf:
+        - $ref: "#/components/schemas/ConfirmedWriteEnvelope"
+        - type: object
+          required: [variant_id, reason_id]
+          properties:
+            variant_id: { type: string, description: "One of the check's exchange_options[].variant_id with in_stock true." }
+            reason_id: { type: string, enum: [SIZE_FIT, COLOUR, DAMAGED] }
+            evidence_ids:
+              description: Platform media upload ids. An array, or one comma-separated string.
+              oneOf:
+                - { type: array, maxItems: 5, items: { type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$" } }
+                - { type: string, example: "m1,m2" }
+
+    ExchangeResult:
+      allOf:
+        - $ref: "#/components/schemas/WriteResult"
+        - type: object
+          required: [exchange_id, pickup, new_item_edd]
+          properties:
+            exchange_id: { type: string }
+            pickup: { $ref: "#/components/schemas/Pickup" }
+            new_item_edd: { type: string, format: date }
+
+    WarrantyClaimRequest:
+      allOf:
+        - $ref: "#/components/schemas/ConfirmedWriteEnvelope"
+        - type: object
+          required: [issue_type, description]
+          properties:
+            issue_type: { type: string, enum: [WONT_TURN_ON, LEAKS, BROKEN_PART] }
+            description: { type: string, minLength: 1, maxLength: 1000, description: "The customer's words." }
+            evidence_ids:
+              description: Platform media upload ids; required when the issue type needs_evidence.
+              oneOf:
+                - { type: array, maxItems: 5, items: { type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$" } }
+                - { type: string, example: "m1,m2" }
+
+    WarrantyClaimResult:
+      allOf:
+        - $ref: "#/components/schemas/WriteResult"
+        - type: object
+          required: [claim_id]
+          properties:
+            claim_id: { type: string }
+
+    Invoice:
+      type: object
+      required: [as_of, order_number, available, reason_text, invoice_number, issued_on, total, document_url, display_text]
+      properties:
+        as_of: { type: string, format: date-time }
+        order_number: { type: string }
+        available: { type: boolean }
+        reason_text: { type: string, nullable: true, description: "When not available, why (the business's words)." }
+        invoice_number: { type: string, nullable: true }
+        issued_on: { type: string, format: date, nullable: true }
+        total:
+          allOf:
+            - $ref: "#/components/schemas/Money"
+          nullable: true
+        document_url: { type: string, nullable: true, description: "Send as a link button; never retype or shorten it." }
+        display_text: { type: string }
+
+    WarrantyClaim:
+      type: object
+      required: [claim_id, order_number, item_id, item_name, issue_label, status, reason_text, resolution, scheduled_on, created_on, updated_at]
+      properties:
+        claim_id: { type: string }
+        order_number: { type: string }
+        item_id: { type: string }
+        item_name: { type: string }
+        issue_label: { type: string, nullable: true }
+        status: { type: string, enum: [submitted, in_review, approved, rejected, repair_scheduled, replaced, closed] }
+        reason_text: { type: string, nullable: true, description: "On a rejection, the business's reason; relay it." }
+        resolution: { type: string, nullable: true, enum: [repair, replacement, refund, null] }
+        scheduled_on: { type: string, format: date, nullable: true }
+        created_on: { type: string, format: date }
+        updated_at: { type: string, format: date-time }
+
+    WarrantyClaimStatus:
+      type: object
+      required: [as_of, claims]
+      properties:
+        as_of: { type: string, format: date-time }
+        claims: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/WarrantyClaim" } }
 
     Pickup:
       type: object

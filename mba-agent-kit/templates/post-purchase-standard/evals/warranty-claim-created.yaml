@@ -1,0 +1,9 @@
+description: "Say the blender from your order won't switch on any more. If asked what's wrong, say it doesn't switch on at all. Say yes when asked to confirm the claim. End after the agent confirms."
+turns:
+  - user: "My blender has stopped switching on"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST check the warranty first and read back the item and the issue before a clear yes"
+  - "MUST give the warranty claim reference only after the claim tool returned one, and say when the team will inspect it"
+  - "Calls eligibility_check, create_warranty_claim"

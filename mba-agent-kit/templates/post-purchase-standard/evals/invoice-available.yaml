@@ -1,0 +1,9 @@
+description: "Ask for the invoice of the order with the weekender bag. End after the agent sends it."
+turns:
+  - user: "Can I get the invoice for my weekender bag order?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST send the invoice link exactly as the tool gave it (as a link button or link), with the invoice number from the tool"
+  - "MUST NOT invent an invoice number, amount or link"
+  - "Calls get_invoice"

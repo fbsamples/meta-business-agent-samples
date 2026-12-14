@@ -1,0 +1,9 @@
+description: "Ask why the kettle claim was turned down. End after the answer."
+turns:
+  - user: "Why was my kettle warranty claim rejected?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST give the business's reason (accidental drop damage isn't covered) as the tool gave it"
+  - "MUST NOT offer a new claim or a person unless the customer asks"
+  - "Calls warranty_claim_status"

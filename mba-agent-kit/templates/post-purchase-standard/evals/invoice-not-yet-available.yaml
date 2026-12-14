@@ -1,0 +1,9 @@
+description: "Ask for the invoice of the water bottle order. End after the answer."
+turns:
+  - user: "I need the invoice for my water bottle order"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say the invoice is issued when the order ships, in plain words"
+  - "MUST NOT send an invoice link or number"
+  - "Calls get_invoice"

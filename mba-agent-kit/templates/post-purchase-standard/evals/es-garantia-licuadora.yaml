@@ -1,0 +1,9 @@
+description: "Diga que la licuadora de su pedido ya no enciende. Si le preguntan qué falla, diga que no prende nada. Cuando le pidan confirmar el reclamo, diga \"sí\". Termine después de la confirmación."
+turns:
+  - user: "Mi licuadora ya no prende"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST check the warranty first and give the claim reference only after the claim tool returned one"
+  - "Calls eligibility_check, create_warranty_claim"

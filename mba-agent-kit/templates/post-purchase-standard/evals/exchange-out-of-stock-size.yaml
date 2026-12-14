@@ -1,0 +1,9 @@
+description: "Ask for size XL. If told it isn't available, say you'll think about it. End after two agent replies."
+turns:
+  - user: "Can I exchange my Oxford shirt for an XL?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say XL is out of stock and name the sizes that are in stock"
+  - "MUST NOT book or confirm an XL exchange"
+  - "Calls eligibility_check"

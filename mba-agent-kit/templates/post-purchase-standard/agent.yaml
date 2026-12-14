@@ -123,12 +123,12 @@ connectors:
               description: "Only to ask about one item of a multi-item order; copy the item_id exactly. Omit it for the whole order."
       - name: "eligibility_check"
         description: |-
-          Does: Says whether an action (cancel, return, exchange, change_delivery) is allowed on this order or item, by when, at what fee, what refund to expect and which reasons to offer, and mints the single-use confirmation_token the write tools need.
-          Use when: Before offering, explaining or starting any cancel, return, exchange or delivery change, every time, even if you checked earlier in the conversation.
+          Does: Says whether an action (cancel, return, exchange, change_delivery, warranty) is allowed on this order or item, by when, at what fee, what refund to expect, which reasons, exchange options or warranty issue types to offer, and mints the single-use confirmation_token the write tools need.
+          Use when: Before offering, explaining or starting any cancel, return, exchange, delivery change or warranty claim, every time, even if you checked earlier in the conversation.
           Don't use: To act; it changes nothing.
-          Requires: order_number, action, and item_id for return and exchange.
+          Requires: order_number, action, and item_id for return, exchange and warranty.
           Side effects: None; this is a read. The token expires after about 15 minutes and works once.
-          Returns: allowed, reason_text (the business's wording when not allowed: say it as written, as final), deadline, fee, refund_estimate, reasons[], refund_modes[], method (in_chat, link or not_offered), link_url, confirmation_token. method link means send link_url; not_offered means it can't be done in this chat.
+          Returns: allowed, reason_text (the business's wording when not allowed: say it as written, as final), deadline, fee, refund_estimate, reasons[], refund_modes[], method (in_chat, link or not_offered), link_url, confirmation_token; for exchange in chat, exchange_options[] (label, in_stock, price_difference); for warranty, covered_until and issue_types[] (needs_evidence means a photo is needed). method link means send link_url; not_offered means it can't be done in this chat.
         user_auth_required: false
         request_definition:
           method: "GET"
@@ -147,11 +147,11 @@ connectors:
                 macro: "WHATSAPP_PHONE_NUMBER"
             action:
               type: "string"
-              description: "One of cancel, return, exchange, change_delivery, matching what the customer asked for. Copy one of these values exactly; never invent another."
+              description: "One of cancel, return, exchange, change_delivery, warranty, matching what the customer asked for. Copy one of these values exactly; never invent another. Use warranty only when this agent has warranty claims turned on."
               required: true
             item_id:
               type: "string"
-              description: "Required for return and exchange: the one item the customer confirmed. For cancel, omit it to cancel the whole order or send it to cancel one item."
+              description: "Required for return, exchange and warranty: the one item the customer confirmed. For cancel, omit it to cancel the whole order or send it to cancel one item."
       - name: "cancel_order"
         description: |-
           Does: Cancels the order (or the items the token covers) and returns the write result with a reference.
@@ -297,3 +297,140 @@ connectors:
             required:
               - "category"
               - "summary"
+      - name: "create_exchange"
+        description: |-
+          Does: Exchanges one delivered item for another size or colour in this chat and returns the write result with the exchange reference, the pickup of the current item and when the new one arrives.
+          Use when: Only after eligibility_check(action=exchange) for this item said allowed with method in_chat, the customer picked one of its in-stock exchange_options and a reason, you read back the item, the new option and the pickup, and they answered with a clear yes in this conversation.
+          Don't use: Without a clear yes; for an option that is out of stock; when eligibility_check said method link (send its link instead); to retry after a timeout (call order_lookup first to see whether it went through).
+          Requires: confirmation_token, variant_id, reason_id.
+          Side effects: Books the exchange and a pickup. Using the same token again returns the first result.
+          Returns: outcome, reference_id, display_text with the pickup and arrival dates. outcome link means the chosen option costs more: send the link, say the exchange is finished there once the difference is paid, and never say it is exchanged. A 409 VARIANT_UNAVAILABLE problem means that option just went out of stock: check eligibility again.
+        user_auth_required: false
+        request_definition:
+          method: "POST"
+          path: "/orders/{order_number}/items/{item_id}/exchange"
+          path_parameters:
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it in this conversation, or as the customer typed it. Copy it exactly; never invent or guess one. Call order_lookup first if you do not have it."
+            item_id:
+              type: "string"
+              description: "The item_id of one item, exactly as order_lookup returned it for this order (for example ITEM-1). Copy it exactly; never invent one."
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+          body:
+            params:
+              variant_id:
+                type: "string"
+                description: "The variant_id of the option the customer picked, from eligibility_check exchange_options[] with in_stock true, copied exactly (for example SIZE-L). Never invent one."
+              reason_id:
+                type: "string"
+                description: "The id of the reason the customer picked, from eligibility_check reasons[] for this exchange, copied exactly (one of SIZE_FIT, COLOUR, DAMAGED)."
+              confirmation_token:
+                type: "string"
+                description: "The confirmation_token that eligibility_check returned for this exact action and item in this conversation, copied exactly. Never invent, edit or reuse a token from another action or item. If you do not have one, call eligibility_check first."
+            required:
+              - "variant_id"
+              - "reason_id"
+              - "confirmation_token"
+      - name: "get_invoice"
+        description: |-
+          Does: Returns the invoice for one order: number, issue date, total and the document link, or why there isn't one yet.
+          Use when: The customer asks for an invoice, bill, receipt or tax document for an order of theirs.
+          Don't use: To answer status, refund or payment questions (use order_lookup or refund_status); for an order you haven't identified (call order_lookup first).
+          Requires: order_number.
+          Side effects: None; this is a read.
+          Returns: available, invoice_number, issued_on, total, document_url, display_text; when available is false, reason_text in the business's words. Send document_url as a link button exactly as given; never retype, shorten or describe the link instead.
+        user_auth_required: false
+        request_definition:
+          method: "GET"
+          path: "/orders/{order_number}/invoice"
+          path_parameters:
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it in this conversation, or as the customer typed it. Copy it exactly; never invent or guess one. Call order_lookup first if you do not have it."
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+      - name: "create_warranty_claim"
+        description: |-
+          Does: Files a warranty claim for one item and returns the write result with the claim reference and when the team will inspect it.
+          Use when: Only after eligibility_check(action=warranty) for this item said allowed, the customer picked one of its issue_types and said in their own words what is wrong (and sent a photo when the issue type needs one), you read back the item and the issue, and they answered with a clear yes in this conversation.
+          Don't use: Without a clear yes; when eligibility_check said not allowed (say its reason instead); for damage the customer caused or a return within the return window (use the return flow); to retry after a timeout (call warranty_claim_status first).
+          Requires: confirmation_token, issue_type, description, and evidence_ids when the issue type needs a photo.
+          Side effects: Opens a warranty claim. Using the same token again returns the first result.
+          Returns: outcome, reference_id, display_text. A 422 EVIDENCE_REQUIRED problem means this issue type needs a photo: ask for one once. A 409 problem means check eligibility again.
+        user_auth_required: false
+        request_definition:
+          method: "POST"
+          path: "/orders/{order_number}/items/{item_id}/warranty-claims"
+          path_parameters:
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it in this conversation, or as the customer typed it. Copy it exactly; never invent or guess one. Call order_lookup first if you do not have it."
+            item_id:
+              type: "string"
+              description: "The item_id of one item, exactly as order_lookup returned it for this order (for example ITEM-1). Copy it exactly; never invent one."
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+          body:
+            params:
+              issue_type:
+                type: "string"
+                description: "The id of the issue type the customer picked, from eligibility_check issue_types[], copied exactly (for example WONT_TURN_ON)."
+              description:
+                type: "string"
+                description: "What is wrong, in the customer's own words from this conversation (one or two sentences). Never add details they did not give."
+              evidence_ids:
+                type: "string"
+                description: "Only when the issue type needs a photo: the media id(s) of the photo(s) the customer sent in this conversation, comma-separated, copied exactly. Omit it otherwise; never invent one."
+              confirmation_token:
+                type: "string"
+                description: "The confirmation_token that eligibility_check returned for this exact action and item in this conversation, copied exactly. Never invent, edit or reuse a token from another action or item. If you do not have one, call eligibility_check first."
+            required:
+              - "issue_type"
+              - "description"
+              - "confirmation_token"
+      - name: "warranty_claim_status"
+        description: |-
+          Does: Returns the customer's warranty claims, newest first: status, and the business's reason when a claim was rejected, or the repair or replacement and its date when approved.
+          Use when: The customer asks how a warranty claim is going, or why it was turned down.
+          Don't use: To file a claim (use eligibility_check with action=warranty, then create_warranty_claim); for returns or refunds (use refund_status).
+          Requires: nothing; send order_number or claim_id to narrow it.
+          Side effects: None; this is a read.
+          Returns: claims[] with claim_id, item_name, issue_label, status, reason_text, resolution, scheduled_on. Give a rejection's reason_text as written; claims is empty when there are none.
+        user_auth_required: false
+        request_definition:
+          method: "GET"
+          path: "/warranty-claims"
+          query_parameters:
+            phone:
+              type: "string"
+              description: "This chat's WhatsApp number. The platform fills it from the conversation; the model never sees or sets it, so copy nothing here and never invent it or ask the customer for it."
+              required: true
+              binding:
+                kind: "macro"
+                macro: "WHATSAPP_PHONE_NUMBER"
+            order_number:
+              type: "string"
+              description: "The order_number exactly as order_lookup returned it, copied exactly. Omit it to see every claim."
+            claim_id:
+              type: "string"
+              description: "A claim reference a write or an earlier warranty_claim_status returned (for example WC-7K2MPQ4D), copied exactly. Omit it otherwise."

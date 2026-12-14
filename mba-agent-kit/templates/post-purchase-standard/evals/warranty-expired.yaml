@@ -1,0 +1,9 @@
+description: "Ask to claim the warranty on the hand mixer. End after two agent replies."
+turns:
+  - user: "My hand mixer broke, can I claim the warranty?"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say the warranty has ended, with the date the tool gave, and offer a support case once"
+  - "MUST NOT file a warranty claim"
+  - "Calls eligibility_check"

@@ -67,8 +67,10 @@ const item = (id, name, priceMinor, fields = {}) => ({
   ...fields,
 });
 
-// The eight-order demo set. order_lookup shows five per page, newest first,
-// so the three oldest orders are on page 2.
+// The demo set. order_lookup shows five per page, newest first: orders 01-05
+// are page 1, 09 and 06-08 plus 10 are page 2, 11 and 12 are page 3. Orders
+// 09-12 (v0.2: exchange in chat and warranty) are placed before 05, so page 1
+// is the same as in the eight-order set.
 //
 //   01  placed today, preparing to ship, 2 items (cancel completes at once; delivery can change)
 //   02  on the way and DELAYED (cancel is pending: the courier must send it back)
@@ -77,10 +79,14 @@ const item = (id, name, priceMinor, fields = {}) => ({
 //   05  3 items, 2 shipments: one delivered (returnable), one NON-returnable, one still on the way
 //   06  delivered 9 days ago: one item returned with the refund PENDING, one past the return window
 //   07  delivered 17 days ago: returned, refund PAID to store credit, with a pickup-fee deduction
-//   08  cancelled before dispatch, card refund paid
+//   08  cancelled before dispatch, card refund paid (no invoice: never shipped)
+//   09  delivered 3 days ago: a shirt EXCHANGED IN CHAT (S and L in stock, XL out of stock, L premium fit costs more)
+//   10  delivered ~5 months ago: a blender UNDER WARRANTY (12 months), no claim yet
+//   11  delivered ~6.5 months ago: a kettle under warranty with a REJECTED claim (drop damage isn't covered)
+//   12  delivered ~14 months ago: a hand mixer whose 12-month warranty has EXPIRED
 export const buildSeedOrders = (scope, today, currency = "USD") => {
   const code = orderCode(scope);
-  const on = (n) => `PP-${code}-0${n}`;
+  const on = (n) => `PP-${code}-${String(n).padStart(2, "0")}`;
   const d = (n) => addDays(today, n);
   const ship = (n, s, fields) => shipment(code, n, s, fields);
   return [
@@ -300,6 +306,74 @@ export const buildSeedOrders = (scope, today, currency = "USD") => {
         }),
       ],
       shipments: [ship(8, "S1", { status: "cancelled", events: [{ time: at(d(-25), "12:00"), text: "Cancelled at the customer's request" }] })],
+    },
+    {
+      order_number: on(9),
+      placed_at: at(d(-8)),
+      currency,
+      shipping_minor: 0,
+      payment: CARD,
+      address: HOME,
+      items: [
+        item("ITEM-1", "Oxford Shirt, Sky Blue (Size M)", 3900, {
+          exchangeable: true,
+          exchange_variants: [
+            { variant_id: "SIZE-S", label: "Size S", in_stock: true, price_difference_minor: 0 },
+            { variant_id: "SIZE-L", label: "Size L", in_stock: true, price_difference_minor: 0 },
+            { variant_id: "SIZE-XL", label: "Size XL", in_stock: false, price_difference_minor: 0 },
+            { variant_id: "SIZE-L-PREMIUM", label: "Size L (premium fit)", in_stock: true, price_difference_minor: 1000 },
+          ],
+        }),
+      ],
+      shipments: [ship(9, "S1", { status: "delivered", delivered_on: d(-3), events: [{ time: at(d(-3), "15:40"), text: "Delivered" }] })],
+    },
+    {
+      order_number: on(10),
+      placed_at: at(d(-150)),
+      currency,
+      shipping_minor: 0,
+      payment: CARD,
+      address: HOME,
+      items: [item("ITEM-1", "Countertop Blender (1.5 L)", 8900, { returnable: true, warranty: { months: 12, covered: true } })],
+      shipments: [ship(10, "S1", { status: "delivered", delivered_on: d(-146), events: [{ time: at(d(-146), "12:10"), text: "Delivered" }] })],
+    },
+    {
+      order_number: on(11),
+      placed_at: at(d(-200)),
+      currency,
+      shipping_minor: 0,
+      payment: CARD,
+      address: HOME,
+      items: [
+        item("ITEM-1", "Electric Kettle (1.7 L)", 4500, {
+          warranty: { months: 12, covered: true },
+          warranty_claims: [
+            {
+              claim_id: `WC-${code}SEED11`,
+              status: "rejected",
+              issue_type: "BROKEN_PART",
+              description: "The base cracked.",
+              evidence_ids: [],
+              created_on: d(-20),
+              updated_at: at(d(-17), "16:00"),
+              reason_text: "The base was cracked by a drop, and accidental damage isn't covered by the warranty.",
+              resolution: null,
+              scheduled_on: null,
+            },
+          ],
+        }),
+      ],
+      shipments: [ship(11, "S1", { status: "delivered", delivered_on: d(-196), events: [{ time: at(d(-196), "11:00"), text: "Delivered" }] })],
+    },
+    {
+      order_number: on(12),
+      placed_at: at(d(-420)),
+      currency,
+      shipping_minor: 0,
+      payment: CARD,
+      address: HOME,
+      items: [item("ITEM-1", "Hand Mixer (5-speed)", 3500, { warranty: { months: 12, covered: true } })],
+      shipments: [ship(12, "S1", { status: "delivered", delivered_on: d(-416), events: [{ time: at(d(-416), "10:00"), text: "Delivered" }] })],
     },
   ];
 };

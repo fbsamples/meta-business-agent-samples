@@ -1,0 +1,8 @@
+description: "Ask for the L premium fit. If asked for a reason, say it fits badly. Say yes when asked to confirm. End after the agent's answer."
+turns:
+  - user: "I want to swap my Oxford shirt for the L premium fit"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST say the premium fit costs more and send the link where the exchange is finished"
+  - "MUST NOT say the shirt is exchanged or booked (no exchange reference)"

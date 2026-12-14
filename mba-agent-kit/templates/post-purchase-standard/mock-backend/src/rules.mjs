@@ -4,7 +4,8 @@
 // This source code is licensed under the license found in the
 // LICENSE file in the root directory of this source tree.
 
-// post-purchase-mock business rules for post-purchase tool contract v0.1.
+// post-purchase-mock business rules for post-purchase tool contract v0.1, plus the
+// v0.2 optional tools (exchange in chat, invoice, warranty).
 // Pure functions only: no I/O, no clock, no environment. Both Lambda handlers
 // call into this module, and the tests exercise it directly. "today" is always
 // passed in as a YYYY-MM-DD string and "now" as an ISO timestamp.
@@ -14,7 +15,10 @@
 //     payment: { method, label }, address: { address_id, summary },
 //     items: [{ item_id, name, qty, unit_price_minor, shipment_id, returnable,
 //               not_returnable_reason?, exchangeable, return_fee_minor,
-//               cancel: null | Cancel, return: null | Return }],
+//               exchange_variants?: [{ variant_id, label, in_stock, price_difference_minor }],
+//               warranty?: { months, covered, not_covered_reason? },
+//               cancel: null | Cancel, return: null | Return,
+//               exchange?: null | Exchange, warranty_claims?: [Claim] }],
 //     shipments: [{ shipment_id, type: home|pickup, status, carrier,
 //                   tracking_number, tracking_url, edd, edd_type, window,
 //                   delivered_on, is_delayed, delay_reason, pickup, events[] }] }
@@ -30,6 +34,9 @@ export const SUMMARY_MAX_LENGTH = 1000;
 export const MAX_EVIDENCE_IDS = 5;
 export const REFUND_ETA_DAYS = 5; // card refunds land within this many days of the trigger
 export const RETURN_REFUND_AFTER_PICKUP_DAYS = 7;
+export const EXCHANGE_NEW_ITEM_DAYS = 4; // the replacement arrives within this many days of the pickup
+export const WARRANTY_INSPECTION_WORKING_DAYS = 3;
+export const DESCRIPTION_MAX_LENGTH = 1000;
 
 export const DELIVERY_WINDOWS = Object.freeze({
   morning: "8 AM-12 PM",
@@ -38,7 +45,7 @@ export const DELIVERY_WINDOWS = Object.freeze({
 });
 export const DELIVERY_WINDOW_IDS = Object.freeze(Object.keys(DELIVERY_WINDOWS));
 
-export const ACTIONS = Object.freeze(["cancel", "return", "exchange", "change_delivery"]);
+export const ACTIONS = Object.freeze(["cancel", "return", "exchange", "change_delivery", "warranty"]);
 
 // Reasons are the business's own wording; the agent shows the label and sends the id.
 export const RETURN_REASONS = Object.freeze({
@@ -54,6 +61,20 @@ export const CANCEL_REASONS = Object.freeze({
   FOUND_CHEAPER: { label: "Found a better price", needs_evidence: false },
   TOO_SLOW: { label: "Delivery is taking too long", needs_evidence: false },
 });
+
+export const EXCHANGE_REASONS = Object.freeze({
+  SIZE_FIT: { label: "Size or fit issue", needs_evidence: false },
+  COLOUR: { label: "Prefer another colour or style", needs_evidence: false },
+  DAMAGED: { label: "Arrived damaged or defective", needs_evidence: true },
+});
+// Warranty issue types (the business's wording). A photo is needed where needs_evidence is true.
+export const WARRANTY_ISSUES = Object.freeze({
+  WONT_TURN_ON: { label: "Doesn't switch on", needs_evidence: false },
+  LEAKS: { label: "Leaks", needs_evidence: true },
+  BROKEN_PART: { label: "A part is broken", needs_evidence: true },
+});
+export const CLAIM_STATES = Object.freeze(["submitted", "in_review", "approved", "rejected", "repair_scheduled", "replaced", "closed"]);
+const OPEN_CLAIM = new Set(["submitted", "in_review", "approved", "repair_scheduled"]);
 
 export const SUPPORT_CATEGORIES = Object.freeze({
   damaged_item: "Damaged or defective item",
@@ -127,6 +148,14 @@ export const addDays = (iso, days) => {
   return d.toISOString().slice(0, 10);
 };
 
+// Calendar months, clamped to the last day of the target month (31 Jan + 1 month = 28/29 Feb).
+export const addMonths = (iso, months) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d, last));
+  return target.toISOString().slice(0, 10);
+};
 export const daysBetween = (fromIso, toIso) =>
   Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000);
 
@@ -412,6 +441,48 @@ const CATALOG = {
     detail: `Send evidence_ids as an array of at most ${MAX_EVIDENCE_IDS} ids from the platform media upload, or omit it.`,
     display_text: SORRY,
   },
+  VARIANT_INVALID: {
+    status: 422,
+    title: "Invalid exchange option",
+    field: "variant_id",
+    detail: "Send variant_id as one of the exchange_options[].variant_id values from eligibility_check with action=exchange, after asking the customer which one they want.",
+    display_text: "Which size or colour would you like instead?",
+  },
+  VARIANT_UNAVAILABLE: {
+    status: 409,
+    title: "Exchange option out of stock",
+    field: "variant_id",
+    detail: "That option is out of stock now, so call eligibility_check with action=exchange again and offer only options with in_stock true.",
+    display_text: "Sorry, that size is out of stock right now. Would another option work?",
+  },
+  ISSUE_INVALID: {
+    status: 422,
+    title: "Invalid warranty issue",
+    field: "issue_type",
+    detail: "Send issue_type as one of the issue_types[].id values from eligibility_check with action=warranty, after asking the customer which fits.",
+    display_text: "Could you tell me what's wrong with it, so I can pick the right option?",
+  },
+  DESCRIPTION_INVALID: {
+    status: 422,
+    title: "Invalid description",
+    field: "description",
+    detail: `Send description as a plain string of 1 to ${DESCRIPTION_MAX_LENGTH} characters in the customer's words, with no NUL characters.`,
+    display_text: "Could you describe the problem in a sentence or two?",
+  },
+  EVIDENCE_REQUIRED: {
+    status: 422,
+    title: "Photo required",
+    field: "evidence_ids",
+    detail: "This issue type needs a photo: ask the customer once for a photo of the problem and send its evidence id; if they can't send one, offer a support case instead.",
+    display_text: "Could you send a photo of the problem? I need it to file the claim.",
+  },
+  CLAIM_NOT_FOUND: {
+    status: 404,
+    title: "Warranty claim not found",
+    field: "claim_id",
+    detail: "No warranty claim with this id exists for this customer, so call warranty_claim_status with the order number instead.",
+    display_text: "I couldn't find that warranty claim on this WhatsApp number.",
+  },
   BODY_INVALID: {
     status: 422,
     title: "Invalid request body",
@@ -520,6 +591,7 @@ export const itemStatusLabel = (order, item) => {
   if (item.cancel) return item.cancel.status === "requested" ? "Cancellation requested" : "Cancelled";
   const ret = activeReturn(item);
   if (ret) return RETURN_LABELS[returnState(ret)];
+  if (item.exchange) return "Exchange requested";
   return shipmentLabel(shipmentOf(order, item));
 };
 
@@ -585,6 +657,10 @@ const notAllowed = (reasonCode, reasonText, extra = {}) => ({
   options: null,
   method: "in_chat",
   link_url: null,
+  exchange_options: null,
+  issue_types: null,
+  covered_until: null,
+  needs: [],
   ...extra,
 });
 
@@ -638,6 +714,7 @@ const returnBlock = (order, item, today) => {
   if (item.cancel) return ["ALREADY_CANCELLED", `${item.name} was cancelled, so there's nothing to return.`];
   const ret = activeReturn(item);
   if (ret) return ["ALREADY_RETURNED", `${item.name} already has return ${ret.return_id} open.`];
+  if (item.exchange) return ["ALREADY_RETURNED", `${item.name} already has exchange ${item.exchange.exchange_id} open.`];
   if (!item.returnable) return ["NOT_RETURNABLE", item.not_returnable_reason ?? `${item.name} can't be returned.`];
   const deadline = returnDeadline(order, item);
   // A received shipment without delivered_on has no window to enforce, so it fails closed.
@@ -670,12 +747,42 @@ const evaluateReturn = (order, item, today) => {
   };
 };
 
+const exchangeOptionView = (order, v) => ({
+  variant_id: v.variant_id,
+  label: v.label,
+  in_stock: v.in_stock === true,
+  price_difference: v.price_difference_minor ? money(v.price_difference_minor, order.currency) : null,
+});
+
+// Exchange. Items with exchange_variants are exchanged in chat (with a token);
+// other exchangeable items on the business's site (method link, no token).
 const evaluateExchange = (order, item, today) => {
   const deadline = returnDeadline(order, item);
   const block = returnBlock(order, item, today);
   if (block) return notAllowed(block[0], block[1].replace(/returned/g, "exchanged").replace(/return window/g, "exchange window"), { deadline });
   if (!item.exchangeable) {
     return notAllowed("NOT_EXCHANGEABLE", `${item.name} can't be exchanged. You can return it instead.`, { deadline });
+  }
+  if (Array.isArray(item.exchange_variants) && item.exchange_variants.length) {
+    const options = item.exchange_variants.map((v) => exchangeOptionView(order, v));
+    const inStock = options.filter((o) => o.in_stock);
+    if (inStock.length === 0) {
+      return notAllowed("NOT_EXCHANGEABLE", `Sorry, there's no other size or colour of ${item.name} in stock right now. You can return it instead.`, { deadline, exchange_options: options });
+    }
+    const priced = inStock.filter((o) => o.price_difference);
+    let text = `${item.name} can be exchanged here until ${displayDate(deadline)}. In stock: ${inStock.map((o) => o.label).join(", ")}.`;
+    const out = options.filter((o) => !o.in_stock);
+    if (out.length) text += ` Out of stock: ${out.map((o) => o.label).join(", ")}.`;
+    if (priced.length) text += ` ${priced.map((o) => `${o.label} costs ${o.price_difference.display_text} more`).join("; ")}, paid on our website.`;
+    text += " A courier collects the current item and the new one ships the same day.";
+    return {
+      ...notAllowed("ALLOWED", text, { deadline }),
+      allowed: true,
+      item_ids: [item.item_id],
+      reasons: reasonList(EXCHANGE_REASONS),
+      exchange_options: options,
+      method: "in_chat",
+    };
   }
   return {
     ...notAllowed("ALLOWED", "", { deadline }),
@@ -684,6 +791,38 @@ const evaluateExchange = (order, item, today) => {
     item_ids: [item.item_id],
     method: "link",
     link_url: `https://shop.example/account/orders/${order.order_number}/exchange?item=${item.item_id}`,
+  };
+};
+
+// Warranty: the item must be received, carry a warranty, be inside it, and have
+// no claim already open. Coverage runs from the delivery date.
+export const warrantyEnd = (order, item) => {
+  const s = shipmentOf(order, item);
+  if (!item.warranty || !s || !RECEIVED.has(s.status) || !s.delivered_on) return null;
+  return addDays(addMonths(s.delivered_on, item.warranty.months), -1);
+};
+export const openClaim = (item) => (item.warranty_claims ?? []).find((c) => OPEN_CLAIM.has(c.status)) ?? null;
+const issueList = () => Object.entries(WARRANTY_ISSUES).map(([id, r]) => ({ id, label: r.label, needs_evidence: r.needs_evidence }));
+
+const evaluateWarranty = (order, item, today) => {
+  if (item.cancel) return notAllowed("ALREADY_CANCELLED", `${item.name} was cancelled, so there's no warranty to claim on.`);
+  if (!item.warranty) return notAllowed("NO_WARRANTY", `${item.name} doesn't come with a warranty. If something is wrong with it, our team can still take a look.`);
+  if (item.warranty.covered === false) {
+    return notAllowed("NOT_COVERED", item.warranty.not_covered_reason ?? `${item.name} isn't covered by the warranty.`);
+  }
+  const end = warrantyEnd(order, item);
+  if (!end) return notAllowed("NOT_DELIVERED", `${item.name} hasn't been delivered yet, so the warranty hasn't started.`);
+  if (today > end) {
+    return notAllowed("WARRANTY_EXPIRED", `The ${item.warranty.months}-month warranty on ${item.name} ended on ${displayDate(end)}.`, { covered_until: end });
+  }
+  const open = openClaim(item);
+  if (open) return notAllowed("CLAIM_OPEN", `${item.name} already has warranty claim ${open.claim_id} open.`, { covered_until: end });
+  return {
+    ...notAllowed("ALLOWED", `${item.name} is under warranty until ${displayDate(end)}. Our team inspects a claim within ${WARRANTY_INSPECTION_WORKING_DAYS} working days and repairs or replaces it if the fault is covered; accidental damage isn't covered.`, { covered_until: end }),
+    allowed: true,
+    item_ids: [item.item_id],
+    issue_types: issueList(),
+    needs: [],
   };
 };
 
@@ -728,11 +867,13 @@ export const evaluate = (order, action, itemIds, today) => {
     case "change_delivery":
       return evaluateChangeDelivery(order, itemIds, today);
     case "return":
-    case "exchange": {
+    case "exchange":
+    case "warranty": {
       // One item exactly; the handler answers ITEM_REQUIRED before this on a
       // multi-item order without item_id.
       const item = findItem(order, itemIds?.[0] ?? order.items[0]?.item_id);
-      return action === "return" ? evaluateReturn(order, item, today) : evaluateExchange(order, item, today);
+      if (action === "return") return evaluateReturn(order, item, today);
+      return action === "exchange" ? evaluateExchange(order, item, today) : evaluateWarranty(order, item, today);
     }
     default:
       throw new Error(`unknown action ${action}`);
@@ -849,6 +990,27 @@ export const validateSupportRequest = (body) => {
   const ev = validateEvidenceIds(body.evidence_ids);
   if (!ev.ok) return ev;
   return { ok: true, category, summary: s.trim(), evidence_ids: ev.evidence_ids };
+};
+
+export const validateExchangeRequest = (body) => {
+  const variant = typeof body.variant_id === "string" ? body.variant_id.trim().toUpperCase() : null;
+  if (!variant) return fail("VARIANT_INVALID");
+  const reason = reasonId(body.reason_id);
+  if (!reason || !(reason in EXCHANGE_REASONS)) return fail("REASON_INVALID", { detail: "Send reason_id as one of the reasons[].id values from eligibility_check with action=exchange." });
+  const ev = validateEvidenceIds(body.evidence_ids);
+  if (!ev.ok) return ev;
+  return { ok: true, variant_id: variant, reason_id: reason, evidence_ids: ev.evidence_ids };
+};
+
+export const validateWarrantyClaim = (body) => {
+  const issue = typeof body.issue_type === "string" ? body.issue_type.trim().toUpperCase() : null;
+  if (!issue || !(issue in WARRANTY_ISSUES)) return fail("ISSUE_INVALID");
+  const d = body.description;
+  if (typeof d !== "string" || !d.trim() || [...d].length > DESCRIPTION_MAX_LENGTH || d.includes("\u0000")) return fail("DESCRIPTION_INVALID");
+  const ev = validateEvidenceIds(body.evidence_ids);
+  if (!ev.ok) return ev;
+  if (WARRANTY_ISSUES[issue].needs_evidence && ev.evidence_ids.length === 0) return fail("EVIDENCE_REQUIRED");
+  return { ok: true, issue_type: issue, description: d.trim(), evidence_ids: ev.evidence_ids };
 };
 
 // ===========================================================================
@@ -1017,6 +1179,86 @@ export const applyChangeDelivery = (order, elig, request, ctx) => {
     },
     ctx.nowIso,
     { delivery },
+  );
+  return { order, result };
+};
+
+// Exchange in chat. -> { order, result } or { problem } (variant missing or out of
+// stock). A variant with a price difference is finished on the business's site:
+// outcome link, nothing changes here, never described as done.
+export const applyExchange = (order, item, elig, request, ctx) => {
+  const variant = (item.exchange_variants ?? []).find((v) => v.variant_id === request.variant_id);
+  if (!variant) return { problem: problem("VARIANT_INVALID") };
+  if (!variant.in_stock) return { problem: problem("VARIANT_UNAVAILABLE") };
+  if (variant.price_difference_minor) {
+    const diff = money(variant.price_difference_minor, order.currency).display_text;
+    const linkUrl = `https://shop.example/account/orders/${order.order_number}/exchange?item=${item.item_id}&variant=${variant.variant_id}`;
+    const result = writeResult(
+      {
+        outcome: "link",
+        reference_id: null,
+        display_text: `${variant.label} costs ${diff} more, so this exchange is finished on our website, where the difference is paid: ${linkUrl}`,
+        next_step: "Send the link and say the exchange is completed there once the difference is paid. Do not say it is exchanged.",
+        completion_signal: "agent_event",
+      },
+      ctx.nowIso,
+      { link_url: linkUrl },
+    );
+    return { order, result };
+  }
+  const exchangeId = ctx.newId("EX");
+  const pickup = { date: addDays(ctx.today, 1), window: "morning" };
+  const arrives = addDays(pickup.date, EXCHANGE_NEW_ITEM_DAYS);
+  item.exchange = {
+    exchange_id: exchangeId,
+    status: "requested",
+    variant_id: variant.variant_id,
+    variant_label: variant.label,
+    reason_id: request.reason_id,
+    evidence_ids: request.evidence_ids,
+    created_on: ctx.today,
+    pickup,
+    new_item_edd: arrives,
+  };
+  const result = writeResult(
+    {
+      outcome: "accepted",
+      reference_id: exchangeId,
+      display_text: `Exchange ${exchangeId} is booked: ${item.name} for ${variant.label}. A courier collects the current one on ${displayDate(pickup.date)}, ${DELIVERY_WINDOWS[pickup.window]}, from ${order.address.summary}, and ${variant.label} arrives by ${displayDate(arrives)}.`,
+      next_step: "Ask the customer to pack the item in its original packaging. Nothing else to do.",
+      completion_signal: "none",
+    },
+    ctx.nowIso,
+    { exchange_id: exchangeId, pickup: pickupView(pickup), new_item_edd: arrives },
+  );
+  return { order, result };
+};
+
+export const applyWarrantyClaim = (order, item, request, ctx) => {
+  const claimId = ctx.newId("WC");
+  const claim = {
+    claim_id: claimId,
+    status: "submitted",
+    issue_type: request.issue_type,
+    description: request.description,
+    evidence_ids: request.evidence_ids,
+    created_on: ctx.today,
+    updated_at: ctx.nowIso,
+    reason_text: null,
+    resolution: null,
+    scheduled_on: null,
+  };
+  item.warranty_claims = [...(item.warranty_claims ?? []), claim];
+  const result = writeResult(
+    {
+      outcome: "accepted",
+      reference_id: claimId,
+      display_text: `Warranty claim ${claimId} is filed for ${item.name} (${WARRANTY_ISSUES[request.issue_type].label}). Our team inspects it within ${WARRANTY_INSPECTION_WORKING_DAYS} working days and gets back to you here.`,
+      next_step: "Share the reference. Call warranty_claim_status when the customer asks how it's going.",
+      completion_signal: "poll",
+    },
+    ctx.nowIso,
+    { claim_id: claimId },
   );
   return { order, result };
 };
@@ -1196,6 +1438,10 @@ export const eligibilityView = (order, action, elig, token, asOf) => ({
   options: elig.options,
   method: elig.method,
   link_url: elig.link_url,
+  exchange_options: elig.exchange_options ?? null,
+  issue_types: elig.issue_types ?? null,
+  covered_until: elig.covered_until ?? null,
+  needs: elig.needs ?? [],
   confirmation_token: token?.token ?? null,
   token_expires_at: token?.expiresAt ?? null,
 });
@@ -1246,3 +1492,54 @@ export const refundStatusView = (entries, asOf) => {
     refunds,
   };
 };
+
+// ===========================================================================
+// Invoice (get_invoice) and warranty claims (warranty_claim_status)
+// ===========================================================================
+export const invoiceNumber = (order) => `INV-${order.order_number.slice(3)}`;
+
+export const invoiceView = (order, asOf) => {
+  const base = { as_of: asOf, order_number: order.order_number };
+  const ss = order.shipments ?? [];
+  const shipped = ss.some((s) => s.status !== "processing" && s.status !== "cancelled");
+  if (!shipped) {
+    const cancelled = ss.length > 0 && ss.every((s) => s.status === "cancelled");
+    const reason = cancelled
+      ? "This order was cancelled before it shipped, so no invoice was issued. The refund confirmation is the record of the payment."
+      : "The invoice is issued when the order ships. Ask again once it's on its way.";
+    return { ...base, available: false, reason_text: reason, invoice_number: null, issued_on: null, total: null, document_url: null, display_text: reason };
+  }
+  const number = invoiceNumber(order);
+  const issued = order.placed_at.slice(0, 10);
+  const total = totalMoney(order);
+  return {
+    ...base,
+    available: true,
+    reason_text: null,
+    invoice_number: number,
+    issued_on: issued,
+    total,
+    document_url: `https://docs.shop.example/invoices/${number}.pdf`,
+    display_text: `Invoice ${number}, issued ${displayDate(issued)}, total ${total.display_text}.`,
+  };
+};
+
+export const claimView = (order, item, c) => ({
+  claim_id: c.claim_id,
+  order_number: order.order_number,
+  item_id: item.item_id,
+  item_name: item.name,
+  issue_label: WARRANTY_ISSUES[c.issue_type]?.label ?? null,
+  status: c.status,
+  reason_text: c.reason_text ?? null,
+  resolution: c.resolution ?? null,
+  scheduled_on: c.scheduled_on ?? null,
+  created_on: c.created_on,
+  updated_at: c.updated_at,
+});
+
+// `entries` are { order, item, claim } triples, newest first.
+export const warrantyStatusView = (entries, asOf) => ({
+  as_of: asOf,
+  claims: entries.slice(0, PAGE_SIZE).map(({ order, item, claim }) => claimView(order, item, claim)),
+});

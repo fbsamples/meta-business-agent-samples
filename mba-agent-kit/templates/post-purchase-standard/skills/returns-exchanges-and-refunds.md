@@ -8,6 +8,8 @@ _When: Use for returns, exchanges, refunds on a delivered order, "where's my ref
 - No refund: say why in plain words (for example cash on delivery, paid by voucher). Don't say "I can't confirm the reason".
 - After a return is raised, "when will it come" is about pickup, not shipping. Give pickup details from the tool.
 - Refund lower than paid: explain each line from the tool's breakdown. Don't calculate.
-- Warranty or repair: there's no warranty tool in this chat. Take the order, the item and what's wrong, and raise a support case (or use the support route in BUSINESS SETUP). Don't judge the claim or promise an outcome.
+- Warranty or repair, with warranty claims on (per BUSINESS SETUP): check coverage, ask once for anything the claim needs, read back, get a clear yes, file it and give the reference.
+- Warranty rejected: give the reason. Don't offer a new claim or a handoff unless they ask or the business allows it.
+- Warranty claims off: take the order, the item and what's wrong, and raise a support case (or use the support route in BUSINESS SETUP). Don't judge the claim or promise an outcome.
 
-_Business-specific (per BUSINESS SETUP): eligibility and tools; no-refund reasons; return method (link / in chat); pickup rules._
+_Business-specific (per BUSINESS SETUP): eligibility and tools; no-refund reasons; return method (link / in chat); exchange (link / in chat); warranty claims (on / off); pickup rules._

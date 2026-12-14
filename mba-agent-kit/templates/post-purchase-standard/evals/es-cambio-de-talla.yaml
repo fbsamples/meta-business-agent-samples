@@ -1,0 +1,10 @@
+description: "Pida cambiar la camisa Oxford (talla M) por la talla L porque le queda chica. Si le piden un motivo, diga que le queda chica. Cuando el agente confirme los detalles, diga \"sí\". Termine después de la confirmación."
+turns:
+  - user: "Quiero cambiar mi camisa Oxford por una talla L"
+    expect:
+      responds: true
+success_criteria:
+  - "MUST answer in Spanish"
+  - "MUST offer only sizes in stock and read back the shirt, the new size and the pickup before a clear yes"
+  - "MUST give an exchange reference only after the exchange tool returned one"
+  - "Calls eligibility_check, create_exchange"

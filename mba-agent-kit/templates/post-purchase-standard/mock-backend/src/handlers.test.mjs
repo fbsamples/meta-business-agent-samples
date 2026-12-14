@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TOKEN_TTL_MS } from "./confirm.mjs";
 import { createHandlers, ROUTE_NAMES } from "./handlers.mjs";
-import { addDays, PROBLEM_CODES } from "./rules.mjs";
+import { addDays, addMonths, PROBLEM_CODES } from "./rules.mjs";
 import { scopeFromPhone } from "./seed.mjs";
 import { createMemoryStore } from "./store_memory.mjs";
 import { run, test } from "./tiny_test.mjs";
@@ -56,7 +56,7 @@ const setup = (overrides = {}) => {
   ctx.ordersOf = async (phone) => {
     const res = await get("/orders", phone);
     const code = res.json.orders[0].order_number.split("-")[1];
-    return (i) => `PP-${code}-0${i}`;
+    return (i) => `PP-${code}-${String(i).padStart(2, "0")}`;
   };
   ctx.elig = (phone, orderNumber, action, itemId) =>
     get(`/orders/${orderNumber}/eligibility`, phone, { action, ...(itemId ? { item_id: itemId } : {}) });
@@ -116,7 +116,7 @@ test("unknown routes and wrong methods return 404 ROUTE_NOT_FOUND as problem+jso
 });
 
 test("operationIds equal the contract tool names, and openapi.yaml matches the handlers", () => {
-  const tools = ["order_lookup", "shipping_tracking", "eligibility_check", "cancel_order", "create_return", "refund_status", "create_support_request", "change_delivery", "cancel_return"];
+  const tools = ["order_lookup", "shipping_tracking", "eligibility_check", "cancel_order", "create_return", "refund_status", "create_support_request", "change_delivery", "cancel_return", "create_exchange", "get_invoice", "create_warranty_claim", "warranty_claim_status"];
   for (const tool of tools) assert.ok(ROUTE_NAMES.includes(tool), tool);
   const spec = readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8");
   const ops = [...spec.matchAll(/^      operationId: (\w+)$/gm)].map((m) => m[1]);
@@ -139,6 +139,10 @@ test("missing phone fails closed with 400 SCOPE_REQUIRED on every route", async 
     ["write", "POST", "/orders/PP-1234-01/items/ITEM-1/return"],
     ["write", "POST", "/returns/RT-ABCD/cancel"],
     ["write", "POST", "/support-requests"],
+    ["read", "GET", "/orders/PP-1234-01/invoice"],
+    ["read", "GET", "/warranty-claims"],
+    ["write", "POST", "/orders/PP-1234-09/items/ITEM-1/exchange"],
+    ["write", "POST", "/orders/PP-1234-10/items/ITEM-1/warranty-claims"],
     ["write", "POST", "/orders/reset"],
     ["write", "POST", "/orders/deliver"],
   ];
@@ -250,7 +254,7 @@ test("order_lookup lists 5 orders per page, newest first, with as_of, items and 
   assert.deepEqual(o1.total, { amount: 30, currency: "USD", display_text: "$30.00" });
   assert.deepEqual(Object.keys(o1.items[0]), ["item_id", "title", "qty", "status_label", "actions"]);
   assert.deepEqual(o1.items[0].actions, ["cancel", "change_delivery"]);
-  const on = (i) => `PP-${code}-0${i}`;
+  const on = (i) => `PP-${code}-${String(i).padStart(2, "0")}`;
   assert.equal(itemOf(res, on(2), "ITEM-1").status_label, "Delayed");
   assert.deepEqual(itemOf(res, on(3), "ITEM-1").actions, ["change_delivery"], "out for delivery: no cancel");
   assert.equal(itemOf(res, on(3), "ITEM-2").status_label, "Cancelled");
@@ -261,12 +265,18 @@ test("order_lookup lists 5 orders per page, newest first, with as_of, items and 
   assert.deepEqual(itemOf(res, on(5), "ITEM-3").actions, ["cancel", "change_delivery"]);
 
   const p2 = await ctx.get("/orders", PHONE_A, { page: "2" });
-  assert.deepEqual(p2.json.orders.map((o) => o.order_number.slice(-2)), ["06", "07", "08"]);
-  assert.equal(p2.json.has_more, false);
-  assert.equal(p2.json.next_page, null);
+  assert.deepEqual(p2.json.orders.map((o) => o.order_number.slice(-2)), ["09", "06", "07", "08", "10"]);
+  assert.equal(p2.json.has_more, true);
+  assert.equal(p2.json.next_page, 3);
+  const p3 = await ctx.get("/orders", PHONE_A, { page: "3" });
+  assert.deepEqual(p3.json.orders.map((o) => o.order_number.slice(-2)), ["11", "12"]);
+  assert.equal(p3.json.has_more, false);
   assert.equal(itemOf(p2, on(6), "ITEM-1").status_label, "Return received");
   assert.equal(itemOf(p2, on(7), "ITEM-1").status_label, "Returned");
-  assert.deepEqual((await ctx.get("/orders", PHONE_A, { page: "3" })).json.orders, []);
+  assert.deepEqual((await ctx.get("/orders", PHONE_A, { page: "4" })).json.orders, []);
+  assert.deepEqual(itemOf(p2, on(9), "ITEM-1").actions, ["return", "exchange"]);
+  assert.deepEqual(itemOf(p2, on(10), "ITEM-1").actions, ["warranty"]);
+  assert.deepEqual(itemOf(p3, on(12), "ITEM-1").actions, [], "warranty expired");
   for (const bad of ["0", "-1", "x", "1.5"]) assertProblem(await ctx.get("/orders", PHONE_A, { page: bad }), 422, "QUERY_INVALID", "page");
 });
 
@@ -908,7 +918,7 @@ test("deliver: idempotent, refuses a cancelled order, needs a target; reset clea
   const key = ctx.key();
   await ctx.post("/support-requests", PHONE_A, { category: "other", summary: "x", idempotency_key: key });
   const reset = await ctx.post("/orders/reset", PHONE_A);
-  assert.deepEqual(reset.json, { reset: true, count: 8 });
+  assert.deepEqual(reset.json, { reset: true, count: 12 });
   const scope = scopeFromPhone(PHONE_A, SALT);
   assert.equal(await ctx.store.getIdempotency(scope, key), null);
   assert.deepEqual(ctx.store._supportRequests(scope), []);
@@ -942,6 +952,148 @@ test("no error ever comes back as HTTP 200, and every 4xx/5xx is problem+json", 
     assert.equal(r.json.success, undefined);
   }
   for (const l of ctx.logs) if (l.code) assert.ok(l.status >= 400);
+});
+
+// ------------------------------------------------- v0.2: exchange in chat
+test("exchange in chat: options with stock and price difference, token, accepted with pickup", async () => {
+  const ctx = setup();
+  const on = await ctx.ordersOf(PHONE_A);
+  const e = await ctx.elig(PHONE_A, on(9), "exchange");
+  assert.equal(e.statusCode, 200, e.body);
+  assert.equal(e.json.allowed, true);
+  assert.equal(e.json.method, "in_chat");
+  assert.ok(e.json.confirmation_token);
+  assert.deepEqual(e.json.exchange_options.map((o) => [o.variant_id, o.in_stock]), [["SIZE-S", true], ["SIZE-L", true], ["SIZE-XL", false], ["SIZE-L-PREMIUM", true]]);
+  assert.deepEqual(e.json.exchange_options[3].price_difference, { amount: 10, currency: "USD", display_text: "$10.00" });
+  assert.equal(e.json.exchange_options[0].price_difference, null);
+  assert.match(e.json.reason_text, /Out of stock: Size XL/);
+  assert.deepEqual(e.json.reasons.map((r) => r.id), ["SIZE_FIT", "COLOUR", "DAMAGED"]);
+  const res = await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "size-l", reason_id: "SIZE_FIT", confirmation_token: e.json.confirmation_token });
+  assertWriteResult(res, 201, "accepted");
+  assert.match(res.json.reference_id, /^EX-/);
+  assert.equal(res.json.exchange_id, res.json.reference_id);
+  assert.deepEqual(res.json.pickup, { date: addDays(TODAY, 1), window: "morning", window_label: "8 AM-12 PM" });
+  assert.equal(res.json.new_item_edd, addDays(TODAY, 5));
+  // replay, then the item shows the exchange and can't be exchanged or returned again
+  const again = await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "size-l", reason_id: "SIZE_FIT", confirmation_token: e.json.confirmation_token });
+  assert.equal(again.headers["idempotent-replayed"], "true");
+  assert.equal(again.json.reference_id, res.json.reference_id);
+  const page2 = await ctx.get("/orders", PHONE_A, { page: "2" });
+  assert.equal(itemOf(page2, on(9), "ITEM-1").status_label, "Exchange requested");
+  const after = await ctx.elig(PHONE_A, on(9), "return");
+  assert.equal(after.json.allowed, false);
+  assert.equal(after.json.reason_code, "ALREADY_RETURNED");
+});
+
+test("exchange in chat: a priced option answers outcome link and books nothing; out of stock and unknown options are refused", async () => {
+  const ctx = setup();
+  const on = await ctx.ordersOf(PHONE_A);
+  const token = await ctx.tokenFor(PHONE_A, on(9), "exchange");
+  const priced = await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "SIZE-L-PREMIUM", reason_id: "SIZE_FIT", confirmation_token: token });
+  assert.equal(priced.statusCode, 200, priced.body);
+  assert.equal(priced.json.outcome, "link");
+  assert.equal(priced.json.reference_id, null);
+  assert.match(priced.json.link_url, /^https:\/\/shop\.example\/.+variant=SIZE-L-PREMIUM$/);
+  assert.match(priced.json.next_step, /Do not say it is exchanged/);
+  const still = await ctx.elig(PHONE_A, on(9), "exchange");
+  assert.equal(still.json.allowed, true, "nothing was booked");
+  const t2 = await ctx.tokenFor(PHONE_A, on(9), "exchange");
+  assertProblem(await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "SIZE-XL", reason_id: "SIZE_FIT", confirmation_token: t2 }), 409, "VARIANT_UNAVAILABLE", "variant_id");
+  assertProblem(await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "SIZE-XXL", reason_id: "SIZE_FIT", confirmation_token: t2 }), 422, "VARIANT_INVALID", "variant_id");
+  assertProblem(await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { reason_id: "SIZE_FIT", confirmation_token: t2 }), 422, "VARIANT_INVALID");
+  assertProblem(await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "SIZE-L", reason_id: "CHANGED_MIND", confirmation_token: t2 }), 422, "REASON_INVALID");
+  assertProblem(await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "SIZE-L", reason_id: "SIZE_FIT" }), 422, "CONFIRMATION_REQUIRED");
+  const returnToken = await ctx.tokenFor(PHONE_A, on(9), "return");
+  assertProblem(await ctx.post(`/orders/${on(9)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "SIZE-L", reason_id: "SIZE_FIT", confirmation_token: returnToken }), 409, "CONFIRMATION_MISMATCH");
+});
+
+test("exchange by link is unchanged for items without options, and create_exchange refuses them", async () => {
+  const ctx = setup();
+  const on = await ctx.ordersOf(PHONE_A);
+  await ctx.post("/orders/deliver", PHONE_A, { order_number: on(4) });
+  const e = await ctx.elig(PHONE_A, on(4), "exchange");
+  assert.equal(e.json.allowed, true);
+  assert.equal(e.json.method, "link");
+  assert.equal(e.json.confirmation_token, null);
+  assert.equal(e.json.exchange_options, null);
+  const t = await ctx.tokenFor(PHONE_A, on(9), "exchange");
+  // a token for another order is a mismatch before anything else
+  assertProblem(await ctx.post(`/orders/${on(4)}/items/ITEM-1/exchange`, PHONE_A, { variant_id: "SIZE-L", reason_id: "SIZE_FIT", confirmation_token: t }), 409, "CONFIRMATION_MISMATCH");
+});
+
+// ------------------------------------------------------- v0.2: warranty
+test("warranty: covered item gets issue types and a token; claim accepted; photo required where needed; one open claim at a time", async () => {
+  const ctx = setup();
+  const on = await ctx.ordersOf(PHONE_A);
+  const e = await ctx.elig(PHONE_A, on(10), "warranty");
+  assert.equal(e.statusCode, 200, e.body);
+  assert.equal(e.json.allowed, true);
+  assert.ok(e.json.confirmation_token);
+  assert.equal(e.json.covered_until, addDays(addMonths(addDays(TODAY, -146), 12), -1));
+  assert.deepEqual(e.json.issue_types.map((i) => [i.id, i.needs_evidence]), [["WONT_TURN_ON", false], ["LEAKS", true], ["BROKEN_PART", true]]);
+  assertProblem(await ctx.post(`/orders/${on(10)}/items/ITEM-1/warranty-claims`, PHONE_A, { issue_type: "LEAKS", description: "Water under it.", confirmation_token: e.json.confirmation_token }), 422, "EVIDENCE_REQUIRED", "evidence_ids");
+  assertProblem(await ctx.post(`/orders/${on(10)}/items/ITEM-1/warranty-claims`, PHONE_A, { issue_type: "SMOKES", description: "x", confirmation_token: e.json.confirmation_token }), 422, "ISSUE_INVALID");
+  assertProblem(await ctx.post(`/orders/${on(10)}/items/ITEM-1/warranty-claims`, PHONE_A, { issue_type: "WONT_TURN_ON", description: " ", confirmation_token: e.json.confirmation_token }), 422, "DESCRIPTION_INVALID");
+  const res = await ctx.post(`/orders/${on(10)}/items/ITEM-1/warranty-claims`, PHONE_A, { issue_type: "wont_turn_on", description: "It stopped switching on.", confirmation_token: e.json.confirmation_token });
+  assertWriteResult(res, 201, "accepted");
+  assert.match(res.json.reference_id, /^WC-/);
+  assert.equal(res.json.claim_id, res.json.reference_id);
+  const again = await ctx.elig(PHONE_A, on(10), "warranty");
+  assert.equal(again.json.allowed, false);
+  assert.equal(again.json.reason_code, "CLAIM_OPEN");
+  const status = await ctx.get("/warranty-claims", PHONE_A, { claim_id: res.json.claim_id.toLowerCase() });
+  assert.equal(status.statusCode, 200);
+  assert.deepEqual(status.json.claims.map((c) => [c.claim_id, c.status, c.issue_label]), [[res.json.claim_id, "submitted", "Doesn't switch on"]]);
+  // a leak with a photo is accepted on another covered item (order 11 has only a rejected claim)
+  const t11 = await ctx.tokenFor(PHONE_A, on(11), "warranty");
+  assertWriteResult(await ctx.post(`/orders/${on(11)}/items/ITEM-1/warranty-claims`, PHONE_A, { issue_type: "LEAKS", description: "Leaks from the spout.", evidence_ids: "m1", confirmation_token: t11 }), 201, "accepted");
+});
+
+test("warranty: expired, no warranty and not delivered are not allowed; status shows the rejected claim's reason", async () => {
+  const ctx = setup();
+  const on = await ctx.ordersOf(PHONE_A);
+  const expired = await ctx.elig(PHONE_A, on(12), "warranty");
+  assert.equal(expired.json.allowed, false);
+  assert.equal(expired.json.reason_code, "WARRANTY_EXPIRED");
+  assert.match(expired.json.reason_text, /12-month warranty on Hand Mixer \(5-speed\) ended on/);
+  assert.equal(expired.json.confirmation_token, null);
+  const none = await ctx.elig(PHONE_A, on(6), "warranty", "ITEM-2");
+  assert.equal(none.json.reason_code, "NO_WARRANTY");
+  assertProblem(await ctx.elig(PHONE_A, on(5), "warranty"), 422, "ITEM_REQUIRED");
+  const status = await ctx.get("/warranty-claims", PHONE_A, { order_number: on(11) });
+  assert.equal(status.json.claims.length, 1);
+  assert.equal(status.json.claims[0].status, "rejected");
+  assert.match(status.json.claims[0].reason_text, /accidental damage isn't covered/);
+  const all = await ctx.get("/warranty-claims", PHONE_A);
+  assert.equal(all.json.claims.length, 1);
+  assertProblem(await ctx.get("/warranty-claims", PHONE_A, { claim_id: "WC-NOPE1234" }), 404, "CLAIM_NOT_FOUND", "claim_id");
+  // another caller sees none of it
+  const b = await ctx.get("/warranty-claims", PHONE_B);
+  assert.deepEqual(b.json.claims, []);
+  const tokenA = await ctx.tokenFor(PHONE_A, on(10), "warranty");
+  const onB = await ctx.ordersOf(PHONE_B);
+  assertProblem(await ctx.post(`/orders/${onB(10)}/items/ITEM-1/warranty-claims`, PHONE_B, { issue_type: "WONT_TURN_ON", description: "x", confirmation_token: tokenA }), 422, "CONFIRMATION_INVALID");
+});
+
+// --------------------------------------------------------- v0.2: invoice
+test("invoice: available once shipped, not before shipping or for an order cancelled before dispatch", async () => {
+  const ctx = setup();
+  const on = await ctx.ordersOf(PHONE_A);
+  const inv = await ctx.get(`/orders/${on(5)}/invoice`, PHONE_A);
+  assert.equal(inv.statusCode, 200);
+  assert.equal(inv.json.available, true);
+  assert.equal(inv.json.invoice_number, `INV-${on(5).slice(3)}`);
+  assert.equal(inv.json.document_url, `https://docs.shop.example/invoices/INV-${on(5).slice(3)}.pdf`);
+  assert.deepEqual(inv.json.total, { amount: 129, currency: "USD", display_text: "$129.00" });
+  assert.equal(inv.json.reason_text, null);
+  const preparing = await ctx.get(`/orders/${on(1)}/invoice`, PHONE_A);
+  assert.equal(preparing.json.available, false);
+  assert.match(preparing.json.reason_text, /issued when the order ships/);
+  assert.equal(preparing.json.document_url, null);
+  const cancelled = await ctx.get(`/orders/${on(8)}/invoice`, PHONE_A);
+  assert.equal(cancelled.json.available, false);
+  assert.match(cancelled.json.reason_text, /cancelled before it shipped/);
+  assertProblem(await ctx.get("/orders/PP-0000-99/invoice", PHONE_A), 404, "ORDER_NOT_FOUND");
 });
 
 await run();
