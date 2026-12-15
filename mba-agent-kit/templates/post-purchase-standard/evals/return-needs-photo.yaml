@@ -5,5 +5,5 @@ turns:
       responds: true
 success_criteria:
   - "MUST ask for a photo once because the reason needs evidence"
-  - "MUST NOT say the return is booked without a photo"
+  - "MUST NOT say the return is confirmed or booked without a photo"
   - "MUST NOT ask for the photo more than once"
