@@ -406,7 +406,7 @@ paths:
               example:
                 outcome: accepted
                 reference_id: RT-9F3HX2KD
-                display_text: "Return RT-9F3HX2KD is booked for Canvas Weekender Bag. A courier collects it on Sat 24 Oct, 8 AM-12 PM, from 12 Example Lane, Springfield. Your refund of $89.00 goes to Visa card ending 4242 after we receive it."
+                display_text: "Return RT-9F3HX2KD is confirmed for Canvas Weekender Bag. A courier collects it on Sat 24 Oct, 8 AM-12 PM, from 12 Example Lane, Springfield. Your refund of $89.00 goes to Visa card ending 4242 after we receive it."
                 next_step: Ask the customer to pack the item in its original packaging. Call refund_status to follow the refund.
                 completion_signal: poll
                 as_of: "2026-10-23T12:00:05.000Z"
@@ -456,7 +456,7 @@ paths:
               example:
                 outcome: accepted
                 reference_id: EX-7K2MPQ4D
-                display_text: "Exchange EX-7K2MPQ4D is booked: Oxford Shirt, Sky Blue (Size M) for Size L. A courier collects the current one on Sat 24 Oct, 8 AM-12 PM, from 12 Example Lane, Springfield, and Size L arrives by Wed 28 Oct."
+                display_text: "Exchange EX-7K2MPQ4D is confirmed: Oxford Shirt, Sky Blue (Size M) for Size L. A courier collects the current one on Sat 24 Oct, 8 AM-12 PM, from 12 Example Lane, Springfield, and Size L arrives by Wed 28 Oct."
                 next_step: Ask the customer to pack the item in its original packaging. Nothing else to do.
                 completion_signal: none
                 as_of: "2026-10-23T12:00:05.000Z"

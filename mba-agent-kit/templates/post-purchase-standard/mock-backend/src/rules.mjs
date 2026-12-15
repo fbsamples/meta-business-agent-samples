@@ -1132,7 +1132,7 @@ export const applyReturn = (order, item, elig, request, ctx) => {
     {
       outcome: "accepted",
       reference_id: returnId,
-      display_text: `Return ${returnId} is booked for ${item.name}. A courier collects it on ${displayDate(pickup.date)}, ${DELIVERY_WINDOWS[pickup.window]}, from ${order.address.summary}. Your refund of ${amount} goes to ${destination} after we receive it.`,
+      display_text: `Return ${returnId} is confirmed for ${item.name}. A courier collects it on ${displayDate(pickup.date)}, ${DELIVERY_WINDOWS[pickup.window]}, from ${order.address.summary}. Your refund of ${amount} goes to ${destination} after we receive it.`,
       next_step: needsEvidence
         ? "Ask the customer to keep the item and its packaging; our team may ask for a photo of the problem. Call refund_status to follow the refund."
         : "Ask the customer to pack the item in its original packaging. Call refund_status to follow the refund.",
@@ -1224,7 +1224,7 @@ export const applyExchange = (order, item, elig, request, ctx) => {
     {
       outcome: "accepted",
       reference_id: exchangeId,
-      display_text: `Exchange ${exchangeId} is booked: ${item.name} for ${variant.label}. A courier collects the current one on ${displayDate(pickup.date)}, ${DELIVERY_WINDOWS[pickup.window]}, from ${order.address.summary}, and ${variant.label} arrives by ${displayDate(arrives)}.`,
+      display_text: `Exchange ${exchangeId} is confirmed: ${item.name} for ${variant.label}. A courier collects the current one on ${displayDate(pickup.date)}, ${DELIVERY_WINDOWS[pickup.window]}, from ${order.address.summary}, and ${variant.label} arrives by ${displayDate(arrives)}.`,
       next_step: "Ask the customer to pack the item in its original packaging. Nothing else to do.",
       completion_signal: "none",
     },
