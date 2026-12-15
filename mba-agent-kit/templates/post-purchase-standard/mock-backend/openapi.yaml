@@ -684,7 +684,7 @@ paths:
               example:
                 outcome: accepted
                 reference_id: SR-2WQ8TJ5N
-                display_text: Request SR-2WQ8TJ5N is logged (Damaged or defective item). Our support team replies on WhatsApp within 24 hours.
+                display_text: Request SR-2WQ8TJ5N is logged (Damaged or defective item). Our support team will get back to you within 24 hours.
                 next_step: Share the reference with the customer. Do not create another request for the same problem.
                 completion_signal: none
                 as_of: "2026-10-23T12:00:05.000Z"

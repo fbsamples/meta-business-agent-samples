@@ -557,7 +557,7 @@ export const createHandlers = (deps) => {
             {
               outcome: "accepted",
               reference_id: referenceId,
-              display_text: `Request ${referenceId} is logged (${SUPPORT_CATEGORIES[v.category]}). Our support team replies on WhatsApp within 24 hours.`,
+              display_text: `Request ${referenceId} is logged (${SUPPORT_CATEGORIES[v.category]}). Our support team will get back to you within 24 hours.`,
               next_step: "Share the reference with the customer. Do not create another request for the same problem.",
               completion_signal: "none",
             },
