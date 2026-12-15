@@ -55,8 +55,7 @@ skills:
 faqs_file: "faqs.yaml"
 websites:
   - url: "https://TODO.example.com/help"
-allowlist:
-  - "+15555550100"
+allowlist: []
 connectors:
   - name: "orders"
     description: "Looks up the customer's orders, tracking, eligibility, refunds and support cases, and cancels or returns after a confirmed yes."
@@ -177,6 +176,7 @@ connectors:
                 kind: "macro"
                 macro: "WHATSAPP_PHONE_NUMBER"
           body:
+            content_type: "application/json"
             params:
               reason_id:
                 type: "string"
@@ -218,6 +218,7 @@ connectors:
                 kind: "macro"
                 macro: "WHATSAPP_PHONE_NUMBER"
           body:
+            content_type: "application/json"
             params:
               reason_id:
                 type: "string"
@@ -281,6 +282,7 @@ connectors:
                 kind: "macro"
                 macro: "WHATSAPP_PHONE_NUMBER"
           body:
+            content_type: "application/json"
             params:
               category:
                 type: "string"
@@ -325,6 +327,7 @@ connectors:
                 kind: "macro"
                 macro: "WHATSAPP_PHONE_NUMBER"
           body:
+            content_type: "application/json"
             params:
               variant_id:
                 type: "string"
@@ -391,6 +394,7 @@ connectors:
                 kind: "macro"
                 macro: "WHATSAPP_PHONE_NUMBER"
           body:
+            content_type: "application/json"
             params:
               issue_type:
                 type: "string"

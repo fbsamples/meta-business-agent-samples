@@ -79,7 +79,8 @@ Run the mock's contract tests with `npm test` in `mock-backend/`.
 
 1. `mba init --template post-purchase-standard`, then replace every `TODO` in `agent.yaml`,
    `faqs.yaml` and `skills/business-setup.md`.
-2. Set `base_url`: your own API, or the tunnel URL from the section above.
+2. Set `base_url`: your own API, or the tunnel URL from the section above. Add your testers'
+   WhatsApp numbers to `allowlist` (digits with country code, e.g. `+14155550123`).
 3. `mba plan`, review, `mba apply --plan-id … --yes` after explicit confirmation.
 4. `mba run-tool orders order_lookup --input '{}'` to check the connector.
 5. `mba eval` until every scenario passes; read each transcript against its `success_criteria`.
