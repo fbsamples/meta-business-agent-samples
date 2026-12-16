@@ -11,7 +11,7 @@ Portuguese. Verify every API contract in the reference before deploying.
 
 | File | Purpose |
 |---|---|
-| `agent.yaml` | Settings, business info, ten skills, FAQs, help-center crawl, allowlist, and the `orders` connector with eleven tools (remove the optional ones your API doesn't support) |
+| `agent.yaml` | Settings, business info, ten skills, FAQs, help-center crawl, allowlist, eight UI components (welcome menu, order and option lists, status card, choice, confirm and case-offer buttons, link button), and the `orders` connector with eleven tools (remove the optional ones your API doesn't support) |
 | `skills/*.md` | The skill bodies. Put your business's rules in `skills/business-setup.md`; leave the others as they are |
 | `openapi.yaml` | The tool contract: requests, responses and errors for all eleven tools |
 | `evals/*.yaml` | Scenarios written against the mock's synthetic orders |

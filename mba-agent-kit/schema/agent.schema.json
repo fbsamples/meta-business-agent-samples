@@ -69,6 +69,22 @@
         }
       }
     },
+    "ui_components": {
+      "type": "array",
+      "description": "UI components (interactive messages) the agent sends, through /{entity_id}/agent-ui-skills. Matched by title; component_type can't change after creation.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "component_type", "instruction"],
+        "properties": {
+          "title": { "type": "string", "description": "Only you see it." },
+          "component_type": { "enum": ["cta_url", "image", "document", "video", "interactive_list", "interactive_reply_buttons", "location", "location_request", "carousel_url", "carousel_quick_reply", "carousel_multi_quick_reply", "multi_product", "catalog_message", "flow"] },
+          "status": { "enum": ["enabled", "disabled"], "description": "Defaults to enabled." },
+          "instruction": { "type": "string", "description": "When the agent sends the component and what goes in every field." },
+          "flow_id": { "type": "integer", "description": "Published WhatsApp Flow ID; only for component_type flow." }
+        }
+      }
+    },
     "faqs": {
       "type": "array",
       "description": "Matched by question (case and whitespace insensitive).",

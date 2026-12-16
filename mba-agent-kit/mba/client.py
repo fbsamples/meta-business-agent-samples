@@ -98,7 +98,10 @@ class MBAClient:
         return self.request("PUT", "agent_config/business_info", body=body)
 
     def list_items(self, collection: str) -> list[dict[str, Any]]:
-        return self.request("GET", collection) or []
+        res = self.request("GET", collection)
+        if isinstance(res, dict):  # some collections wrap the list in "data"
+            return res.get("data") or []
+        return res or []
 
     def create(self, collection: str, body: dict[str, Any]) -> dict[str, Any]:
         return self.request("POST", collection, body=body)

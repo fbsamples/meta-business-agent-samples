@@ -38,6 +38,7 @@ from .evals import State
 SECRET_KEYS = {"value", "api_key", "client_secret", "password", "token", "client_key"}
 SETTINGS_FIELDS = ("ai_audience", "handoff", "followup", "never_say_phrases")
 SKILL_FIELDS = ("description", "skill")
+UI_FIELDS = ("component_type", "status", "instruction", "flow_id")
 WEBSITE_FIELDS = (
     "included_sub_domains",
     "included_url_patterns",
@@ -70,6 +71,7 @@ ALL_SECTIONS = (
     "faqs",
     "websites",
     "allowlist",
+    "ui_components",
     "connectors",
 )
 NARROW_AUDIENCE = "ALLOWLISTED_ONLY"
@@ -192,6 +194,7 @@ def fetch_remote(client: MBAClient, desired: dict[str, Any]) -> dict[str, Any]:
         ("faqs", "agent_config/faq"),
         ("websites", "agent_config/websites"),
         ("allowlist", "agent_config/allowlist"),
+        ("ui_components", "agent-ui-skills"),
     ):
         if key in desired:
             remote[key] = client.list_items(collection)
@@ -314,6 +317,23 @@ def _diff_knowledge(
             desired["websites"], remote["websites"],
             lambda w: w["url"].rstrip("/"), WEBSITE_FIELDS, prune,
             lambda w: w["url"],
+        )  # fmt: skip
+    if "ui_components" in desired:
+        local = [{"status": "enabled", **c} for c in desired["ui_components"]]
+        live = {c.get("title"): c for c in remote["ui_components"]}
+        for c in local:
+            was = live.get(c["title"])
+            if was is not None and was.get("component_type") != c["component_type"]:
+                raise ConfigError(
+                    f"UI component {c['title']!r} is {was.get('component_type')} on the "
+                    f"agent; its component_type can't change to {c['component_type']}.",
+                    "Give it a new title, or delete the old one with `mba plan --prune`.",
+                )
+        _diff_collection(
+            ops, unmanaged, "ui_component", "agent-ui-skills",
+            local, remote["ui_components"],
+            lambda c: c["title"], UI_FIELDS, prune,
+            lambda c: c.get("title", "?"),
         )  # fmt: skip
     if "allowlist" in desired:
         local = [{"consumer_phone_number": p} for p in desired["allowlist"]]
@@ -751,6 +771,10 @@ def _snapshot_doc(remote: dict[str, Any]) -> dict[str, Any]:
         for a in remote["allowlist"]
         if a.get("consumer_phone_number")
     ]
+    doc["ui_components"] = [
+        {k: c[k] for k in ("title",) + UI_FIELDS if c.get(k) is not None}
+        for c in remote["ui_components"]
+    ]
     doc["connectors"] = []
     for c in remote["connectors"]:
         conn = {k: c[k] for k in ("name",) + CONNECTOR_FIELDS if c.get(k)}
@@ -801,6 +825,7 @@ def live_digest(client: MBAClient) -> str:
     doc["skills"].sort(key=lambda s: s.get("title", ""))
     doc["faqs"].sort(key=lambda f: f["question"])
     doc["websites"].sort(key=lambda w: w.get("url", ""))
+    doc["ui_components"].sort(key=lambda c: c.get("title", ""))
     mtls = {c["name"]: c.get("mtls_config") or {} for c in remote["connectors"]}
     for c in doc["connectors"]:
         c["mtls"] = {

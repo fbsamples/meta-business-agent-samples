@@ -187,6 +187,38 @@ class PlanTest(unittest.TestCase):
         remote = pl.fetch_remote(self.client, self.desired)
         self.assertNotIn("secret-key-value", str(pl.redact(remote)))
 
+    def test_ui_components_create_then_update_by_title(self) -> None:
+        self.desired["ui_components"] = [
+            {
+                "title": "choice-buttons",
+                "component_type": "interactive_reply_buttons",
+                "instruction": "Send reply buttons for a choice of 2 or 3 options.",
+            }
+        ]
+        self._apply()
+        live = self.client.collections["agent-ui-skills"]
+        self.assertEqual(live[0]["status"], "enabled")
+        self.assertEqual(self._plan()["ops"], [])
+        self.desired["ui_components"][0]["instruction"] = "New instruction."
+        ops = self._plan()["ops"]
+        self.assertEqual(
+            [(o["action"], o["kind"]) for o in ops], [("update", "ui_component")]
+        )
+
+    def test_ui_component_type_change_is_refused(self) -> None:
+        self.desired["ui_components"] = [
+            {"title": "x", "component_type": "cta_url", "instruction": "Send a link."}
+        ]
+        self._apply()
+        self.desired["ui_components"][0]["component_type"] = "interactive_list"
+        with self.assertRaises(ConfigError):
+            self._plan()
+
+    def test_list_items_unwraps_data(self) -> None:
+        client = MBAClient(token="t", entity_id="1", base_url="https://api.invalid")
+        client.request = lambda *a, **k: {"data": [{"id": "1"}]}  # type: ignore[method-assign]
+        self.assertEqual(client.list_items("agent-ui-skills"), [{"id": "1"}])
+
     def test_no_connector_workspace_plans_the_create(self) -> None:
         # Before the number has a connector workspace, listing connectors
         # returns 400; the first create makes the workspace, so plan it.
