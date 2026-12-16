@@ -21,6 +21,9 @@ from .errors import ApiError
 
 BASE_URL = "https://api.facebook.com"
 API_VERSION = "2.0.0"
+# The 400 the connector endpoints return before the number has a connector
+# workspace ("Connectors not available for this entity"), lowercased.
+NO_CONNECTOR_WORKSPACE = "not available for this entity"
 
 
 class MBAClient:
@@ -107,6 +110,21 @@ class MBAClient:
         return self.request("DELETE", f"{collection}/{item_id}")
 
     # Connectors
+
+    def list_connectors(self) -> list[dict[str, Any]]:
+        """The entity's connectors, or none yet when it has no connector workspace.
+
+        Until an enterprise number has a Membrane workspace, listing connectors
+        returns 400 "Connectors not available for this entity". Creating the
+        first connector (POST agent_connectors) creates the workspace, so this
+        reads as "no connectors yet" and lets the plan create one.
+        """
+        try:
+            return self.list_items("agent_connectors")
+        except ApiError as e:
+            if e.status == 400 and NO_CONNECTOR_WORKSPACE in str(e.body).lower():
+                return []
+            raise
 
     def connector_logs(self, connector_id: str, **params: Any) -> dict[str, Any]:
         return self.request(

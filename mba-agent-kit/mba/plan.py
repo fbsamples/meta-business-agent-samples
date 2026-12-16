@@ -196,7 +196,7 @@ def fetch_remote(client: MBAClient, desired: dict[str, Any]) -> dict[str, Any]:
         if key in desired:
             remote[key] = client.list_items(collection)
     if "connectors" in desired:
-        connectors = client.list_items("agent_connectors")
+        connectors = client.list_connectors()
         for c in connectors:
             c["tools"] = client.list_items(f"agent_connectors/{c['id']}/tools")
         remote["connectors"] = connectors

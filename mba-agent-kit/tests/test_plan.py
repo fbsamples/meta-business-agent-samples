@@ -187,6 +187,39 @@ class PlanTest(unittest.TestCase):
         remote = pl.fetch_remote(self.client, self.desired)
         self.assertNotIn("secret-key-value", str(pl.redact(remote)))
 
+    def test_no_connector_workspace_plans_the_create(self) -> None:
+        # Before the number has a connector workspace, listing connectors
+        # returns 400; the first create makes the workspace, so plan it.
+        original = self.client.list_items
+
+        def list_items(collection: str) -> list[dict[str, Any]]:
+            if collection == "agent_connectors":
+                raise ApiError(
+                    400,
+                    "GET",
+                    collection,
+                    "Connectors are not available for this entity yet.",
+                    {
+                        "title": "Connectors not available for this entity",
+                        "status": 400,
+                    },
+                )
+            return original(collection)
+
+        self.client.list_items = list_items  # type: ignore[method-assign]
+        plan = self._plan()
+        self.assertIn(
+            ("create", "connector"), [(o["action"], o["kind"]) for o in plan["ops"]]
+        )
+
+    def test_other_connector_list_errors_still_raise(self) -> None:
+        def list_items(collection: str) -> list[dict[str, Any]]:
+            raise ApiError(400, "GET", collection, "Invalid request", {"title": "Bad"})
+
+        self.client.list_items = list_items  # type: ignore[method-assign]
+        with self.assertRaises(ApiError):
+            self.client.list_connectors()
+
     def test_connector_update_keeps_live_fields_not_in_yaml(self) -> None:
         self._apply()
         conn = self.client.collections["agent_connectors"][0]

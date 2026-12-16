@@ -490,9 +490,7 @@ def cmd_disable(args: argparse.Namespace, out: Output) -> int:
 
 
 def _find_connector(client: MBAClient, name: str) -> dict[str, Any]:
-    conn = next(
-        (c for c in client.list_items("agent_connectors") if c["name"] == name), None
-    )
+    conn = next((c for c in client.list_connectors() if c["name"] == name), None)
     if conn is None:
         raise ConfigError(f"Connector {name!r} not found.", "Apply agent.yaml first.")
     return conn
