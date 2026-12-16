@@ -11,12 +11,14 @@ Portuguese. Verify every API contract in the reference before deploying.
 
 | File | Purpose |
 |---|---|
-| `agent.yaml` | Settings, business info, ten skills, FAQs, help-center crawl, allowlist, eight UI components (welcome menu, order and option lists, status card, choice, confirm and case-offer buttons, link button), and the `orders` connector with eleven tools (remove the optional ones your API doesn't support) |
+| `agent.yaml` | Settings, business info, ten skills, FAQs, help-center crawl, allowlist, eight WhatsApp UI components (welcome menu, order and option lists, status card, choice, confirm and case-offer buttons, link button), and the `orders` connector with eleven tools (remove the optional ones your API doesn't support) |
 | `skills/*.md` | The skill bodies. Put your business's rules in `skills/business-setup.md`; leave the others as they are |
 | `openapi.yaml` | The tool contract: requests, responses and errors for all eleven tools |
 | `evals/*.yaml` | Scenarios written against the mock's synthetic orders |
 | `faqs.yaml` | Starter FAQs to replace with your real answers |
 | `mock-backend/` | The contract implemented with synthetic orders, for development before your own API is ready (Node 18+) |
+
+**WhatsApp UI.** `mba apply` creates the eight components. Buttons and lists render once Meta turns on WhatsApp UI rendering for your number: ask your Meta contact. Until then the agent offers the same choices as text, and `mba test` shows the components either way, so check a real WhatsApp chat before go-live.
 
 ## The tools
 
