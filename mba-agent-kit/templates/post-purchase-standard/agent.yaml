@@ -89,10 +89,10 @@ connectors:
                 macro: "WHATSAPP_PHONE_NUMBER"
             order_number:
               type: "string"
-              description: "An order number the customer typed or that an earlier call returned, copied exactly. Omit it to list recent orders."
+              description: "An order number the customer typed, or one order_lookup returned earlier in this conversation. Copy it exactly; never invent it. Omit it to list recent orders."
             page:
               type: "integer"
-              description: "Send 2 only when the customer asks to see more orders than the first list showed; omit it otherwise."
+              description: "The page to show, from the conversation: send 2 only when the customer asks to see more orders than the first list showed. Copy it exactly; never invent it. Omit it otherwise."
       - name: "shipping_tracking"
         description: |-
           Does: Returns where one order's shipments are: status_label, edd and edd_type, is_delayed, delay_reason, failed_attempt, next_attempt_on, carrier, tracking_url and the last event.
@@ -119,7 +119,7 @@ connectors:
                 macro: "WHATSAPP_PHONE_NUMBER"
             item_id:
               type: "string"
-              description: "Only to ask about one item of a multi-item order; copy the item_id exactly. Omit it for the whole order."
+              description: "The item_id from order_lookup, only to ask about one item of a multi-item order. Copy it exactly; never invent it. Omit it for the whole order."
       - name: "eligibility_check"
         description: |-
           Does: Says whether an action (cancel, return, exchange, change_delivery, warranty) is allowed on this order or item, by when, at what fee, what refund to expect, which reasons, exchange options or warranty issue types to offer, and mints the single-use confirmation_token the write tools need.
@@ -146,11 +146,11 @@ connectors:
                 macro: "WHATSAPP_PHONE_NUMBER"
             action:
               type: "string"
-              description: "One of cancel, return, exchange, change_delivery, warranty, matching what the customer asked for. Copy one of these values exactly; never invent another. Use warranty only when this agent has warranty claims turned on."
+              description: "One of cancel, return, exchange, change_delivery, warranty, matching what the customer asked for. Copy one of these values exactly; never invent another. Use warranty only when this agent has warranty claims turned on. If it isn't clear what the customer wants, ask the customer."
               required: true
             item_id:
               type: "string"
-              description: "Required for return, exchange and warranty: the one item the customer confirmed. For cancel, omit it to cancel the whole order or send it to cancel one item."
+              description: "The item_id from order_lookup for the one item the customer confirmed. Copy it exactly; never invent it. Required for return, exchange and warranty: if the customer hasn't said which item, ask the customer. For cancel, omit it to cancel the whole order or send it to cancel one item."
       - name: "cancel_order"
         description: |-
           Does: Cancels the order (or the items the token covers) and returns the write result with a reference.
@@ -186,7 +186,7 @@ connectors:
                 description: "The confirmation_token that eligibility_check returned for this exact action and item in this conversation, copied exactly. Never invent, edit or reuse a token from another action or item. If you do not have one, call eligibility_check first."
               item_ids:
                 type: "string"
-                description: "Omit it: the token already says which items are covered."
+                description: "Item ids from eligibility_check, which the confirmation_token already covers. Copy them exactly; never invent them. Omit it: the token already says which items are covered."
             required:
               - "reason_id"
               - "confirmation_token"
@@ -222,10 +222,10 @@ connectors:
             params:
               reason_id:
                 type: "string"
-                description: "The id of the reason the customer picked, from eligibility_check reasons[], copied exactly (one of DAMAGED, WRONG_ITEM, NOT_AS_DESCRIBED, SIZE_FIT, CHANGED_MIND)."
+                description: "The id of the reason the customer picked, from eligibility_check reasons[], copied exactly (one of DAMAGED, WRONG_ITEM, NOT_AS_DESCRIBED, SIZE_FIT, CHANGED_MIND). Never invent one; if the customer hasn't picked, ask the customer."
               refund_mode_id:
                 type: "string"
-                description: "The id of the refund option the customer picked, from eligibility_check refund_modes[] (original, store_credit or bank_transfer), copied exactly. Omit it for the first option."
+                description: "The id of the refund option the customer picked, from eligibility_check refund_modes[] (original, store_credit or bank_transfer), copied exactly. Omit it for the first option. Never invent one."
               confirmation_token:
                 type: "string"
                 description: "The confirmation_token that eligibility_check returned for this exact action and item in this conversation, copied exactly. Never invent, edit or reuse a token from another action or item. If you do not have one, call eligibility_check first."
@@ -254,13 +254,13 @@ connectors:
                 macro: "WHATSAPP_PHONE_NUMBER"
             order_number:
               type: "string"
-              description: "The order_number exactly as order_lookup returned it, copied exactly. Send it unless you have a return_id."
+              description: "The order_number as the customer gave it or order_lookup returned it. Copy it exactly; never invent it. Send it unless you have a return_id; omit it when you only have a return_id."
             item_id:
               type: "string"
-              description: "Only to ask about one item; copy the item_id exactly. Omit it for the whole order."
+              description: "The item_id from order_lookup, only to ask about one item. Copy it exactly; never invent it. Omit it for the whole order."
             return_id:
               type: "string"
-              description: "A return_id a write or an earlier refund_status returned, copied exactly. Omit it otherwise."
+              description: "A return_id that create_return or an earlier refund_status returned. Copy it exactly; never invent it. Omit it otherwise."
       - name: "create_support_request"
         description: |-
           Does: Raises a support case with the business's team and returns its reference.
@@ -286,16 +286,16 @@ connectors:
             params:
               category:
                 type: "string"
-                description: "One of damaged_item, missing_item, wrong_item, delivery_problem, refund_problem, payment_problem, other. Copy one exactly."
+                description: "The category that fits what the customer described in this conversation: one of damaged_item, missing_item, wrong_item, delivery_problem, refund_problem, payment_problem, other. Copy one exactly; never invent another. If the problem isn't clear yet, ask the customer."
               summary:
                 type: "string"
-                description: "Two or three sentences: what the customer needs, what the tools showed, and what was already tried, using the customer's words where you can."
+                description: "Two or three sentences from this conversation: what the customer needs, what the tools showed, and what was already tried. Copy the tools' values exactly and use the customer's own words; never invent details. If you don't know what the customer needs, ask the customer first."
               order_number:
                 type: "string"
-                description: "The order this is about, copied exactly, when known. Omit it otherwise."
+                description: "The order_number from the customer or order_lookup, when known. Copy it exactly; never invent it. Omit it otherwise."
               item_id:
                 type: "string"
-                description: "The item this is about, when known; needs order_number. Omit it otherwise."
+                description: "The item_id from order_lookup for the item this is about, when known; needs order_number. Copy it exactly; never invent it. Omit it otherwise."
             required:
               - "category"
               - "summary"
@@ -334,7 +334,7 @@ connectors:
                 description: "The variant_id of the option the customer picked, from eligibility_check exchange_options[] with in_stock true, copied exactly (for example SIZE-L). Never invent one."
               reason_id:
                 type: "string"
-                description: "The id of the reason the customer picked, from eligibility_check reasons[] for this exchange, copied exactly (one of SIZE_FIT, COLOUR, DAMAGED)."
+                description: "The id of the reason the customer picked, from eligibility_check reasons[] for this exchange, copied exactly (one of SIZE_FIT, COLOUR, DAMAGED). Never invent one; if the customer hasn't picked, ask the customer."
               confirmation_token:
                 type: "string"
                 description: "The confirmation_token that eligibility_check returned for this exact action and item in this conversation, copied exactly. Never invent, edit or reuse a token from another action or item. If you do not have one, call eligibility_check first."
@@ -398,10 +398,10 @@ connectors:
             params:
               issue_type:
                 type: "string"
-                description: "The id of the issue type the customer picked, from eligibility_check issue_types[], copied exactly (for example WONT_TURN_ON)."
+                description: "The id of the issue type the customer picked, from eligibility_check issue_types[], copied exactly (for example WONT_TURN_ON). Never invent one; if the customer hasn't picked, ask the customer."
               description:
                 type: "string"
-                description: "What is wrong, in the customer's own words from this conversation (one or two sentences). Never add details they did not give."
+                description: "What is wrong, from the customer in this conversation (one or two sentences). Copy their own words exactly where you can; never invent details they did not give. If they haven't said what is wrong, ask the customer."
               evidence_ids:
                 type: "string"
                 description: "Only when the issue type needs a photo: the media id(s) of the photo(s) the customer sent in this conversation, comma-separated, copied exactly. Omit it otherwise; never invent one."
@@ -434,7 +434,7 @@ connectors:
                 macro: "WHATSAPP_PHONE_NUMBER"
             order_number:
               type: "string"
-              description: "The order_number exactly as order_lookup returned it, copied exactly. Omit it to see every claim."
+              description: "The order_number as the customer gave it or order_lookup returned it. Copy it exactly; never invent it. Omit it to see every claim."
             claim_id:
               type: "string"
-              description: "A claim reference a write or an earlier warranty_claim_status returned (for example WC-7K2MPQ4D), copied exactly. Omit it otherwise."
+              description: "A claim reference that create_warranty_claim or an earlier warranty_claim_status returned (for example WC-7K2MPQ4D). Copy it exactly; never invent it. Omit it otherwise."
